@@ -1,17 +1,16 @@
 import random
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.core.mail import send_mail
 from django.utils import timezone
 
 from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
-from rest_framework.permissions import IsAuthenticated
-
-from .serializers import UserProfileSerializer
 
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -21,6 +20,7 @@ from .serializers import (
     ForgotPasswordSerializer,
     VerifyResetOTPSerializer,
     ResetPasswordSerializer,
+    UserProfileSerializer,
 )
 
 
@@ -120,17 +120,28 @@ class ForgotPasswordView(APIView):
 
             otp = str(random.randint(100000, 999999))
 
-            user.profile.reset_otp = otp
-            user.profile.reset_otp_expiry = timezone.now() + timedelta(minutes=10)
-            user.profile.is_reset_otp_verified = False
-            user.profile.save()
+            profile = user.profile
+            profile.reset_otp = otp
+            profile.reset_otp_expiry = timezone.now() + timedelta(minutes=10)
+            profile.is_reset_otp_verified = False
+            profile.save()
+
+            send_mail(
+                subject="AgriConnect Password Reset OTP",
+                message=(
+                    f"Hello {user.username},\n\n"
+                    f"Your AgriConnect password reset OTP is: {otp}\n\n"
+                    f"This OTP will expire in 10 minutes.\n\n"
+                    f"If you did not request this, please ignore this email.\n\n"
+                    f"AgriConnect Team"
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[email],
+                fail_silently=False,
+            )
 
             return Response(
-                {
-                    "message": "Password reset OTP generated successfully",
-                    "otp": otp,
-                    "note": "For testing only. Later this OTP will be sent by email."
-                },
+                {"message": "Password reset OTP sent successfully"},
                 status=status.HTTP_200_OK,
             )
 
@@ -231,7 +242,7 @@ class ResetPasswordView(APIView):
             )
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    
+
 
 class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
@@ -241,7 +252,7 @@ class ProfileView(APIView):
 
         return Response(
             serializer.data,
-            status=status.HTTP_200_OK
+            status=status.HTTP_200_OK,
         )
 
     def put(self, request):
@@ -250,7 +261,7 @@ class ProfileView(APIView):
         serializer = UserProfileSerializer(
             profile,
             data=request.data,
-            partial=True
+            partial=True,
         )
 
         if serializer.is_valid():
@@ -259,12 +270,12 @@ class ProfileView(APIView):
             return Response(
                 {
                     "message": "Profile updated successfully",
-                    "data": serializer.data
+                    "data": serializer.data,
                 },
-                status=status.HTTP_200_OK
+                status=status.HTTP_200_OK,
             )
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
