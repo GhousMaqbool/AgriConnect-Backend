@@ -1,10 +1,8 @@
 import random
 from datetime import timedelta
 
-from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
-from django.core.mail import send_mail
 from django.utils import timezone
 
 from rest_framework import status
@@ -126,22 +124,12 @@ class ForgotPasswordView(APIView):
             profile.is_reset_otp_verified = False
             profile.save()
 
-            send_mail(
-                subject="AgriConnect Password Reset OTP",
-                message=(
-                    f"Hello {user.username},\n\n"
-                    f"Your AgriConnect password reset OTP is: {otp}\n\n"
-                    f"This OTP will expire in 10 minutes.\n\n"
-                    f"If you did not request this, please ignore this email.\n\n"
-                    f"AgriConnect Team"
-                ),
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[email],
-                fail_silently=False,
-            )
-
             return Response(
-                {"message": "Password reset OTP sent successfully"},
+                {
+                    "message": "Password reset OTP generated successfully",
+                    "otp": otp,
+                    "note": "SMTP email disabled temporarily for testing.",
+                },
                 status=status.HTTP_200_OK,
             )
 
