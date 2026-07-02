@@ -27,6 +27,7 @@ INSTALLED_APPS = [
     "inquiries",
     "notifications_app",
     "chat",
+    "weather",
 
     "django.contrib.admin",
     "django.contrib.auth",
