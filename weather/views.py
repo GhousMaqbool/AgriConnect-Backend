@@ -1,4 +1,5 @@
 import requests
+from django.core.cache import cache
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -12,12 +13,16 @@ def get_weather(request):
     latitude = request.GET.get("latitude")
     longitude = request.GET.get("longitude")
 
+    cache_key = f"weather_{city or latitude}_{longitude or ''}"
+    cached_weather = cache.get(cache_key)
+
+    if cached_weather:
+        return Response(cached_weather, status=status.HTTP_200_OK)
+
     try:
         if city:
-            geo_url = "https://geocoding-api.open-meteo.com/v1/search"
-
             geo_response = requests.get(
-                geo_url,
+                "https://geocoding-api.open-meteo.com/v1/search",
                 params={
                     "name": city,
                     "count": 1,
@@ -56,30 +61,31 @@ def get_weather(request):
             city_name = "Current Location"
             country = ""
 
-        weather_url = "https://api.open-meteo.com/v1/forecast"
-
-        params = {
-            "latitude": latitude,
-            "longitude": longitude,
-            "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,rain,weather_code",
-            "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-            "timezone": "auto",
-        }
-
-        weather_response = requests.get(weather_url, params=params, timeout=10)
+        weather_response = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": latitude,
+                "longitude": longitude,
+                "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,rain,weather_code",
+                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                "timezone": "auto",
+            },
+            timeout=10,
+        )
         weather_response.raise_for_status()
 
         data = weather_response.json()
 
-        return Response(
-            {
-                "success": True,
-                "location": f"{city_name}, {country}".strip(", "),
-                "current": data.get("current", {}),
-                "daily": data.get("daily", {}),
-            },
-            status=status.HTTP_200_OK,
-        )
+        response_data = {
+            "success": True,
+            "location": f"{city_name}, {country}".strip(", "),
+            "current": data.get("current", {}),
+            "daily": data.get("daily", {}),
+        }
+
+        cache.set(cache_key, response_data, timeout=60 * 30)
+
+        return Response(response_data, status=status.HTTP_200_OK)
 
     except requests.exceptions.RequestException as e:
         return Response(
