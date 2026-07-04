@@ -1,53 +1,44 @@
 import requests
+from decouple import config
 from django.core.cache import cache
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework import status
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def get_weather(request):
     city = request.GET.get("city")
     latitude = request.GET.get("latitude")
     longitude = request.GET.get("longitude")
 
-    cache_key = f"weather_{city or latitude}_{longitude or ''}"
+    api_key = config("OPENWEATHER_API_KEY", default=None)
+
+    if not api_key:
+        return Response(
+            {"success": False, "error": "OpenWeatherMap API key missing"},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    cache_key = f"openweather_{city or latitude}_{longitude or ''}"
     cached_weather = cache.get(cache_key)
 
     if cached_weather:
         return Response(cached_weather, status=status.HTTP_200_OK)
 
     try:
-        if city:
-            geo_response = requests.get(
-                "https://geocoding-api.open-meteo.com/v1/search",
+        if city and city.strip():
+            weather_response = requests.get(
+                "https://api.openweathermap.org/data/2.5/weather",
                 params={
-                    "name": city,
-                    "count": 1,
-                    "language": "en",
-                    "format": "json",
+                    "q": city.strip(),
+                    "appid": api_key,
+                    "units": "metric",
                 },
                 timeout=10,
             )
-            geo_response.raise_for_status()
-            geo_data = geo_response.json()
-
-            results = geo_data.get("results", [])
-
-            if not results:
-                return Response(
-                    {"success": False, "error": "City not found"},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
-
-            location = results[0]
-            latitude = location["latitude"]
-            longitude = location["longitude"]
-            city_name = location.get("name", city)
-            country = location.get("country", "")
-
         else:
             if not latitude or not longitude:
                 return Response(
@@ -58,29 +49,80 @@ def get_weather(request):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            city_name = "Current Location"
-            country = ""
+            weather_response = requests.get(
+                "https://api.openweathermap.org/data/2.5/weather",
+                params={
+                    "lat": latitude,
+                    "lon": longitude,
+                    "appid": api_key,
+                    "units": "metric",
+                },
+                timeout=10,
+            )
 
-        weather_response = requests.get(
-            "https://api.open-meteo.com/v1/forecast",
+        if weather_response.status_code == 404:
+            return Response(
+                {"success": False, "error": "City not found"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        weather_response.raise_for_status()
+        data = weather_response.json()
+
+        lat = data.get("coord", {}).get("lat")
+        lon = data.get("coord", {}).get("lon")
+
+        forecast_response = requests.get(
+            "https://api.openweathermap.org/data/2.5/forecast",
             params={
-                "latitude": latitude,
-                "longitude": longitude,
-                "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,rain,weather_code",
-                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-                "timezone": "auto",
+                "lat": lat,
+                "lon": lon,
+                "appid": api_key,
+                "units": "metric",
             },
             timeout=10,
         )
-        weather_response.raise_for_status()
 
-        data = weather_response.json()
+        forecast_response.raise_for_status()
+        forecast_data = forecast_response.json()
+
+        forecast_list = []
+
+        for item in forecast_data.get("list", [])[:8]:
+            forecast_list.append(
+                {
+                    "time": item.get("dt_txt"),
+                    "temperature": item.get("main", {}).get("temp"),
+                    "feels_like": item.get("main", {}).get("feels_like"),
+                    "humidity": item.get("main", {}).get("humidity"),
+                    "rain_chance": round(item.get("pop", 0) * 100),
+                    "description": item.get("weather", [{}])[0].get("description"),
+                    "weather_main": item.get("weather", [{}])[0].get("main"),
+                    "icon": item.get("weather", [{}])[0].get("icon"),
+                    "clouds": item.get("clouds", {}).get("all"),
+                    "rain_volume": item.get("rain", {}).get("3h", 0),
+                }
+            )
 
         response_data = {
             "success": True,
-            "location": f"{city_name}, {country}".strip(", "),
-            "current": data.get("current", {}),
-            "daily": data.get("daily", {}),
+            "location": f"{data.get('name', 'Unknown')}, {data.get('sys', {}).get('country', '')}".strip(", "),
+            "coordinates": {
+                "latitude": lat,
+                "longitude": lon,
+            },
+            "current": {
+                "temperature": data.get("main", {}).get("temp"),
+                "feels_like": data.get("main", {}).get("feels_like"),
+                "humidity": data.get("main", {}).get("humidity"),
+                "pressure": data.get("main", {}).get("pressure"),
+                "wind_speed": data.get("wind", {}).get("speed"),
+                "description": data.get("weather", [{}])[0].get("description"),
+                "icon": data.get("weather", [{}])[0].get("icon"),
+                "weather_main": data.get("weather", [{}])[0].get("main"),
+                "clouds": data.get("clouds", {}).get("all"),
+            },
+            "forecast": forecast_list,
         }
 
         cache.set(cache_key, response_data, timeout=60 * 30)
