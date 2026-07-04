@@ -22,7 +22,7 @@ def get_weather(request):
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
-    cache_key = f"openweather_{city or latitude}_{longitude or ''}"
+    cache_key = f"openweather_{city.strip().lower() if city else latitude}_{longitude or ''}"
     cached_weather = cache.get(cache_key)
 
     if cached_weather:
@@ -33,7 +33,7 @@ def get_weather(request):
             weather_response = requests.get(
                 "https://api.openweathermap.org/data/2.5/weather",
                 params={
-                    "q": city.strip(),
+                    "q": f"{city.strip()},PK",
                     "appid": api_key,
                     "units": "metric",
                 },
