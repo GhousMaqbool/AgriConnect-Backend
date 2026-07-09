@@ -19,9 +19,15 @@ class UserProfile(models.Model):
     phone = models.CharField(max_length=15, blank=True, null=True)
     address = models.TextField(blank=True, null=True)
 
+    # Forgot password OTP
     reset_otp = models.CharField(max_length=6, blank=True, null=True)
     reset_otp_expiry = models.DateTimeField(blank=True, null=True)
     is_reset_otp_verified = models.BooleanField(default=False)
+
+    # Email verification OTP
+    email_otp = models.CharField(max_length=6, blank=True, null=True)
+    email_otp_expiry = models.DateTimeField(blank=True, null=True)
+    is_email_verified = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.user.username} - {self.role}"

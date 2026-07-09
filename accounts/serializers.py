@@ -1,4 +1,8 @@
+import random
+from datetime import timedelta
+
 from django.contrib.auth.models import User
+from django.utils import timezone
 from rest_framework import serializers
 
 from .models import UserProfile
@@ -19,20 +23,48 @@ class RegisterSerializer(serializers.Serializer):
                 {"password": "Passwords do not match"}
             )
 
-        if User.objects.filter(email=data["email"]).exists():
-            raise serializers.ValidationError(
-                {"email": "Email already exists"}
-            )
+        existing_user = User.objects.filter(email=data["email"]).first()
+
+        if existing_user:
+            profile = existing_user.profile
+
+            if profile.is_email_verified:
+                raise serializers.ValidationError(
+                    {"email": "Email already exists"}
+                )
+
+            data["existing_unverified_user"] = existing_user
 
         return data
 
     def create(self, validated_data):
+        existing_user = validated_data.pop("existing_unverified_user", None)
+
         full_name = validated_data["username"]
         email = validated_data["email"]
         password = validated_data["password"]
         role = validated_data["role"]
         phone = validated_data.get("phone", "")
         address = validated_data.get("address", "")
+
+        otp = str(random.randint(100000, 999999))
+
+        if existing_user:
+            existing_user.first_name = full_name
+            existing_user.set_password(password)
+            existing_user.is_active = False
+            existing_user.save()
+
+            profile = existing_user.profile
+            profile.role = role
+            profile.phone = phone
+            profile.address = address
+            profile.email_otp = otp
+            profile.email_otp_expiry = timezone.now() + timedelta(minutes=10)
+            profile.is_email_verified = False
+            profile.save()
+
+            return existing_user
 
         base_username = email.split("@")[0].replace(" ", "")
         username = base_username
@@ -47,6 +79,7 @@ class RegisterSerializer(serializers.Serializer):
             email=email,
             password=password,
             first_name=full_name,
+            is_active=False,
         )
 
         UserProfile.objects.create(
@@ -54,6 +87,9 @@ class RegisterSerializer(serializers.Serializer):
             role=role,
             phone=phone,
             address=address,
+            email_otp=otp,
+            email_otp_expiry=timezone.now() + timedelta(minutes=10),
+            is_email_verified=False,
         )
 
         return user
@@ -82,15 +118,20 @@ class ResetPasswordSerializer(serializers.Serializer):
     )
 
 
+class VerifyEmailOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    otp = serializers.CharField(max_length=6)
+
+
 class UserProfileSerializer(serializers.Serializer):
     id = serializers.IntegerField(read_only=True)
     username = serializers.CharField(
-        source='user.first_name',
+        source="user.first_name",
         required=False,
         allow_blank=True
     )
     email = serializers.EmailField(
-        source='user.email',
+        source="user.email",
         read_only=True
     )
     role = serializers.CharField(read_only=True)
@@ -104,14 +145,14 @@ class UserProfileSerializer(serializers.Serializer):
     )
 
     def update(self, instance, validated_data):
-        user_data = validated_data.pop('user', {})
+        user_data = validated_data.pop("user", {})
 
-        if 'first_name' in user_data:
-            instance.user.first_name = user_data['first_name']
+        if "first_name" in user_data:
+            instance.user.first_name = user_data["first_name"]
             instance.user.save()
 
-        instance.phone = validated_data.get('phone', instance.phone)
-        instance.address = validated_data.get('address', instance.address)
+        instance.phone = validated_data.get("phone", instance.phone)
+        instance.address = validated_data.get("address", instance.address)
         instance.save()
 
         return instance

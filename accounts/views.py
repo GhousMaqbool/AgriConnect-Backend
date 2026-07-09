@@ -1,8 +1,10 @@
 import random
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.core.mail import send_mail
 from django.utils import timezone
 
 from rest_framework import status
@@ -18,8 +20,19 @@ from .serializers import (
     ForgotPasswordSerializer,
     VerifyResetOTPSerializer,
     ResetPasswordSerializer,
+    VerifyEmailOTPSerializer,
     UserProfileSerializer,
 )
+
+
+def send_otp_email(subject, message, recipient_email):
+    send_mail(
+        subject,
+        message,
+        settings.DEFAULT_FROM_EMAIL,
+        [recipient_email],
+        fail_silently=False,
+    )
 
 
 class RegisterView(APIView):
@@ -29,20 +42,80 @@ class RegisterView(APIView):
 
         if serializer.is_valid():
             user = serializer.save()
+            profile = user.profile
+
+            send_otp_email(
+                subject="AgriConnect Email Verification",
+                message=f"Your AgriConnect verification OTP is {profile.email_otp}. This OTP will expire in 10 minutes.",
+                recipient_email=user.email,
+            )
 
             return Response(
                 {
-                    "message": "User registered successfully",
+                    "message": "User registered successfully. Please verify your email.",
                     "data": {
                         "id": user.id,
                         "username": user.username,
                         "email": user.email,
-                        "role": user.profile.role,
-                        "phone": user.profile.phone,
-                        "address": user.profile.address,
+                        "role": profile.role,
+                        "phone": profile.phone,
+                        "address": profile.address,
                     },
                 },
                 status=status.HTTP_201_CREATED,
+            )
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class VerifyEmailOTPView(APIView):
+
+    def post(self, request):
+        serializer = VerifyEmailOTPSerializer(data=request.data)
+
+        if serializer.is_valid():
+            email = serializer.validated_data["email"]
+            otp = serializer.validated_data["otp"]
+
+            try:
+                user = User.objects.get(email=email)
+            except User.DoesNotExist:
+                return Response(
+                    {"error": "Invalid email or OTP"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            profile = user.profile
+
+            if profile.is_email_verified:
+                return Response(
+                    {"message": "Email already verified"},
+                    status=status.HTTP_200_OK,
+                )
+
+            if profile.email_otp != otp:
+                return Response(
+                    {"error": "Invalid OTP"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if profile.email_otp_expiry is None or timezone.now() > profile.email_otp_expiry:
+                return Response(
+                    {"error": "OTP has expired"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            user.is_active = True
+            user.save()
+
+            profile.email_otp = None
+            profile.email_otp_expiry = None
+            profile.is_email_verified = True
+            profile.save()
+
+            return Response(
+                {"message": "Email verified successfully. You can now login."},
+                status=status.HTTP_200_OK,
             )
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -64,6 +137,15 @@ class LoginView(APIView):
                     {"error": "Invalid email or password"},
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
+
+            if not user_obj.is_active or not user_obj.profile.is_email_verified:
+                return Response(
+        {
+            "error": "Please complete registration first",
+            "requires_registration": True,
+        },
+        status=status.HTTP_403_FORBIDDEN,
+    )
 
             user = authenticate(
                 username=user_obj.username,
@@ -124,12 +206,14 @@ class ForgotPasswordView(APIView):
             profile.is_reset_otp_verified = False
             profile.save()
 
+            send_otp_email(
+                subject="AgriConnect Password Reset OTP",
+                message=f"Your AgriConnect password reset OTP is {otp}. This OTP will expire in 10 minutes.",
+                recipient_email=user.email,
+            )
+
             return Response(
-                {
-                    "message": "Password reset OTP generated successfully",
-                    "otp": otp,
-                    "note": "SMTP email disabled temporarily for testing.",
-                },
+                {"message": "Password reset OTP sent to your email"},
                 status=status.HTTP_200_OK,
             )
 
@@ -217,6 +301,7 @@ class ResetPasswordView(APIView):
                 )
 
             user.set_password(new_password)
+            user.is_active = True
             user.save()
 
             profile.reset_otp = None

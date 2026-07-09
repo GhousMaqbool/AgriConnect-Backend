@@ -5,6 +5,7 @@ from .views import (
     LoginView,
     ForgotPasswordView,
     VerifyResetOTPView,
+    VerifyEmailOTPView,
     ResetPasswordView,
     ProfileView,
 )
@@ -32,6 +33,12 @@ urlpatterns = [
         'verify-reset-otp/',
         VerifyResetOTPView.as_view(),
         name='verify-reset-otp'
+    ),
+
+    path(
+        'verify-email-otp/',
+        VerifyEmailOTPView.as_view(),
+        name='verify-email-otp'
     ),
 
     path(

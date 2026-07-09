@@ -16,6 +16,11 @@ ALLOWED_HOSTS = config(
     default="localhost,127.0.0.1,.onrender.com"
 ).split(",")
 
+# ALLOWED_HOSTS = config(
+#     "ALLOWED_HOSTS",
+#     default="localhost,127.0.0.1,10.0.2.2,.onrender.com"
+# ).split(",")
+
 # Applications
 INSTALLED_APPS = [
     "corsheaders",
@@ -147,10 +152,14 @@ CACHES = {
 }
 
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_HOST = config("EMAIL_HOST", default="smtp.gmail.com")
-EMAIL_PORT = config("EMAIL_PORT", default=587, cast=int)
-EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=True, cast=bool)
-EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
-EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
-DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default=EMAIL_HOST_USER)
+
+EMAIL_HOST = "smtp.gmail.com"
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+
+EMAIL_HOST_USER = "saadjoyia9@gmail.com"
+EMAIL_HOST_PASSWORD = "btou fkgk bmuq bqtg"
+
+DEFAULT_FROM_EMAIL = "saadjoyia9@gmail.com"
+
 EMAIL_TIMEOUT = 10
