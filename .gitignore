@@ -5,3 +5,30 @@ __pycache__/
 db.sqlite3
 media/
 .vscode/
+# AMIS debugging/generated files
+amis_commodity_*_form.html
+amis_form_output.txt
+amis_maize.html
+
+# Local backups
+backups/
+
+# Python
+__pycache__/
+*.py[cod]
+.env
+.venv/
+venv/
+# Market intelligence generated datasets
+market_intelligence/ml/data/processed/*.csv
+
+# Trained ML models and generated reports
+market_intelligence/ml/models/
+*.joblib
+
+# Generated prediction and evaluation outputs
+*_test_predictions.csv
+*_evaluation_report.json
+*_model_metrics.json
+# Market Intelligence AI module
+market_intelligence/
