@@ -5,7 +5,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
-from django.core.mail import send_mail
+import requests
 from django.utils import timezone
 
 from rest_framework import status
@@ -30,17 +30,59 @@ logger = logging.getLogger(__name__)
 
 
 def send_otp_email(subject, message, recipient_email):
-    """Send an OTP email and log the real SMTP error in Render logs."""
+    """Send an OTP email through the Brevo HTTPS API."""
+
+    if not settings.BREVO_API_KEY:
+        raise ValueError("BREVO_API_KEY is not configured")
+
+    url = "https://api.brevo.com/v3/smtp/email"
+
+    headers = {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "api-key": settings.BREVO_API_KEY,
+    }
+
+    payload = {
+        "sender": {
+            "name": settings.DEFAULT_FROM_NAME,
+            "email": settings.DEFAULT_FROM_EMAIL,
+        },
+        "to": [
+            {
+                "email": recipient_email,
+            }
+        ],
+        "subject": subject,
+        "textContent": message,
+    }
+
     try:
-        return send_mail(
-            subject=subject,
-            message=message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[recipient_email],
-            fail_silently=False,
+        response = requests.post(
+            url,
+            json=payload,
+            headers=headers,
+            timeout=settings.EMAIL_TIMEOUT,
         )
-    except Exception:
-        logger.exception("OTP email sending failed for %s", recipient_email)
+
+        response.raise_for_status()
+
+        if response.content:
+            return response.json()
+
+        return {"message": "Email sent successfully"}
+
+    except requests.RequestException as error:
+        response_body = ""
+
+        if error.response is not None:
+            response_body = error.response.text
+
+        logger.exception(
+            "Brevo API email sending failed for %s. Response: %s",
+            recipient_email,
+            response_body,
+        )
         raise
 
 
