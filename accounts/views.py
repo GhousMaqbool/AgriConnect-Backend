@@ -1,3 +1,4 @@
+import logging
 import random
 from datetime import timedelta
 
@@ -25,14 +26,22 @@ from .serializers import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 def send_otp_email(subject, message, recipient_email):
-    send_mail(
-        subject,
-        message,
-        settings.DEFAULT_FROM_EMAIL,
-        [recipient_email],
-        fail_silently=False,
-    )
+    """Send an OTP email and log the real SMTP error in Render logs."""
+    try:
+        return send_mail(
+            subject=subject,
+            message=message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[recipient_email],
+            fail_silently=False,
+        )
+    except Exception:
+        logger.exception("OTP email sending failed for %s", recipient_email)
+        raise
 
 
 class RegisterView(APIView):
@@ -40,32 +49,60 @@ class RegisterView(APIView):
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
 
-        if serializer.is_valid():
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
             user = serializer.save()
             profile = user.profile
-
-            send_otp_email(
-                subject="AgriConnect Email Verification",
-                message=f"Your AgriConnect verification OTP is {profile.email_otp}. This OTP will expire in 10 minutes.",
-                recipient_email=user.email,
-            )
-
+        except Exception as error:
+            logger.exception("Registration data could not be saved")
             return Response(
                 {
-                    "message": "User registered successfully. Please verify your email.",
-                    "data": {
-                        "id": user.id,
-                        "username": user.username,
-                        "email": user.email,
-                        "role": profile.role,
-                        "phone": profile.phone,
-                        "address": profile.address,
-                    },
+                    "error": "Registration could not be completed.",
+                    "details": str(error),
                 },
-                status=status.HTTP_201_CREATED,
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            send_otp_email(
+                subject="AgriConnect Email Verification",
+                message=(
+                    f"Your AgriConnect verification OTP is "
+                    f"{profile.email_otp}. "
+                    "This OTP will expire in 10 minutes."
+                ),
+                recipient_email=user.email,
+            )
+        except Exception as error:
+            return Response(
+                {
+                    "error": "Account was created, but OTP email could not be sent.",
+                    "details": str(error),
+                    "requires_email_verification": True,
+                    "email": user.email,
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        return Response(
+            {
+                "message": "User registered successfully. Please verify your email.",
+                "data": {
+                    "id": user.id,
+                    "username": user.username,
+                    "email": user.email,
+                    "role": profile.role,
+                    "phone": profile.phone,
+                    "address": profile.address,
+                },
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class VerifyEmailOTPView(APIView):
