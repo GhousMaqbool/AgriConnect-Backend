@@ -203,37 +203,75 @@ class ForgotPasswordView(APIView):
     def post(self, request):
         serializer = ForgotPasswordSerializer(data=request.data)
 
-        if serializer.is_valid():
-            email = serializer.validated_data["email"]
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-            try:
-                user = User.objects.get(email=email)
-            except User.DoesNotExist:
-                return Response(
-                    {"error": "No account found with this email"},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+        email = serializer.validated_data["email"].strip().lower()
 
-            otp = str(random.randint(100000, 999999))
+        try:
+            user = User.objects.get(email__iexact=email)
+        except User.DoesNotExist:
+            return Response(
+                {"error": "No account found with this email"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
+        try:
             profile = user.profile
-            profile.reset_otp = otp
-            profile.reset_otp_expiry = timezone.now() + timedelta(minutes=10)
-            profile.is_reset_otp_verified = False
-            profile.save()
+        except Exception as error:
+            logger.exception(
+                "User profile not found for password reset: %s",
+                email,
+            )
+            return Response(
+                {
+                    "error": "User profile could not be found.",
+                    "details": str(error),
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
+        otp = str(random.randint(100000, 999999))
+
+        profile.reset_otp = otp
+        profile.reset_otp_expiry = (
+            timezone.now() + timedelta(minutes=10)
+        )
+        profile.is_reset_otp_verified = False
+        profile.save()
+
+        try:
             send_otp_email(
                 subject="AgriConnect Password Reset OTP",
-                message=f"Your AgriConnect password reset OTP is {otp}. This OTP will expire in 10 minutes.",
+                message=(
+                    f"Your AgriConnect password reset OTP is {otp}. "
+                    "This OTP will expire in 10 minutes."
+                ),
                 recipient_email=user.email,
             )
-
+        except Exception as error:
+            logger.exception(
+                "Password reset OTP could not be sent to %s",
+                user.email,
+            )
             return Response(
-                {"message": "Password reset OTP sent to your email"},
-                status=status.HTTP_200_OK,
+                {
+                    "error": "Password reset OTP could not be sent.",
+                    "details": str(error),
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                "message": "Password reset OTP sent to your email",
+                "email": user.email,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class VerifyResetOTPView(APIView):
