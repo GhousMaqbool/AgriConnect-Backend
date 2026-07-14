@@ -68,30 +68,9 @@ class RegisterView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        try:
-            send_otp_email(
-                subject="AgriConnect Email Verification",
-                message=(
-                    f"Your AgriConnect verification OTP is "
-                    f"{profile.email_otp}. "
-                    "This OTP will expire in 10 minutes."
-                ),
-                recipient_email=user.email,
-            )
-        except Exception as error:
-            return Response(
-                {
-                    "error": "Account was created, but OTP email could not be sent.",
-                    "details": str(error),
-                    "requires_email_verification": True,
-                    "email": user.email,
-                },
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
         return Response(
             {
-                "message": "User registered successfully. Please verify your email.",
+                "message": "User registered successfully.",
                 "data": {
                     "id": user.id,
                     "username": user.username,

@@ -1,8 +1,4 @@
-import random
-from datetime import timedelta
-
 from django.contrib.auth.models import User
-from django.utils import timezone
 from rest_framework import serializers
 
 from .models import UserProfile
@@ -23,45 +19,69 @@ class RegisterSerializer(serializers.Serializer):
                 {"password": "Passwords do not match"}
             )
 
-        existing_user = User.objects.filter(email=data["email"]).first()
+        existing_user = User.objects.filter(
+            email__iexact=data["email"]
+        ).first()
 
         if existing_user:
-            profile = existing_user.profile
+            try:
+                profile = existing_user.profile
+            except UserProfile.DoesNotExist:
+                profile = None
 
-            if profile.is_email_verified:
+            if (
+                existing_user.is_active
+                and profile is not None
+                and profile.is_email_verified
+            ):
                 raise serializers.ValidationError(
                     {"email": "Email already exists"}
                 )
 
-            data["existing_unverified_user"] = existing_user
+            data["existing_incomplete_user"] = existing_user
 
         return data
 
     def create(self, validated_data):
-        existing_user = validated_data.pop("existing_unverified_user", None)
+        existing_user = validated_data.pop(
+            "existing_incomplete_user",
+            None,
+        )
 
-        full_name = validated_data["username"]
-        email = validated_data["email"]
+        validated_data.pop("password2", None)
+
+        full_name = validated_data["username"].strip()
+        email = validated_data["email"].strip().lower()
         password = validated_data["password"]
         role = validated_data["role"]
         phone = validated_data.get("phone", "")
         address = validated_data.get("address", "")
 
-        otp = str(random.randint(100000, 999999))
-
         if existing_user:
             existing_user.first_name = full_name
+            existing_user.email = email
             existing_user.set_password(password)
-            existing_user.is_active = False
+            existing_user.is_active = True
             existing_user.save()
 
-            profile = existing_user.profile
+            profile, _ = UserProfile.objects.get_or_create(
+                user=existing_user,
+                defaults={
+                    "role": role,
+                    "phone": phone,
+                    "address": address,
+                    "is_email_verified": True,
+                },
+            )
+
             profile.role = role
             profile.phone = phone
             profile.address = address
-            profile.email_otp = otp
-            profile.email_otp_expiry = timezone.now() + timedelta(minutes=10)
-            profile.is_email_verified = False
+
+            # Registration OTP is not required.
+            profile.email_otp = None
+            profile.email_otp_expiry = None
+            profile.is_email_verified = True
             profile.save()
 
             return existing_user
@@ -79,7 +99,7 @@ class RegisterSerializer(serializers.Serializer):
             email=email,
             password=password,
             first_name=full_name,
-            is_active=False,
+            is_active=True,
         )
 
         UserProfile.objects.create(
@@ -87,9 +107,9 @@ class RegisterSerializer(serializers.Serializer):
             role=role,
             phone=phone,
             address=address,
-            email_otp=otp,
-            email_otp_expiry=timezone.now() + timedelta(minutes=10),
-            is_email_verified=False,
+            email_otp=None,
+            email_otp_expiry=None,
+            is_email_verified=True,
         )
 
         return user
@@ -114,7 +134,7 @@ class ResetPasswordSerializer(serializers.Serializer):
     otp = serializers.CharField(max_length=6)
     new_password = serializers.CharField(
         min_length=6,
-        write_only=True
+        write_only=True,
     )
 
 
@@ -125,23 +145,28 @@ class VerifyEmailOTPSerializer(serializers.Serializer):
 
 class UserProfileSerializer(serializers.Serializer):
     id = serializers.IntegerField(read_only=True)
+
     username = serializers.CharField(
         source="user.first_name",
         required=False,
-        allow_blank=True
+        allow_blank=True,
     )
+
     email = serializers.EmailField(
         source="user.email",
-        read_only=True
+        read_only=True,
     )
+
     role = serializers.CharField(read_only=True)
+
     phone = serializers.CharField(
         required=False,
-        allow_blank=True
+        allow_blank=True,
     )
+
     address = serializers.CharField(
         required=False,
-        allow_blank=True
+        allow_blank=True,
     )
 
     def update(self, instance, validated_data):
@@ -151,8 +176,16 @@ class UserProfileSerializer(serializers.Serializer):
             instance.user.first_name = user_data["first_name"]
             instance.user.save()
 
-        instance.phone = validated_data.get("phone", instance.phone)
-        instance.address = validated_data.get("address", instance.address)
+        instance.phone = validated_data.get(
+            "phone",
+            instance.phone,
+        )
+
+        instance.address = validated_data.get(
+            "address",
+            instance.address,
+        )
+
         instance.save()
 
         return instance
