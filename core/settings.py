@@ -5,21 +5,27 @@ from pathlib import Path
 from decouple import config
 from datetime import timedelta
 
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+
 # SECURITY
-SECRET_KEY = config("SECRET_KEY", default=os.environ.get("SECRET_KEY", "local-secret-key"))
-DEBUG = config("DEBUG", default=False, cast=bool)
+SECRET_KEY = config(
+    "SECRET_KEY",
+    default=os.environ.get("SECRET_KEY", "local-secret-key"),
+)
+
+DEBUG = config(
+    "DEBUG",
+    default=False,
+    cast=bool,
+)
 
 ALLOWED_HOSTS = config(
     "ALLOWED_HOSTS",
-    default="localhost,127.0.0.1,.onrender.com"
+    default="localhost,127.0.0.1,.onrender.com",
 ).split(",")
 
-# ALLOWED_HOSTS = config(
-#     "ALLOWED_HOSTS",
-#     default="localhost,127.0.0.1,10.0.2.2,.onrender.com"
-# ).split(",")
 
 # Applications
 INSTALLED_APPS = [
@@ -42,6 +48,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
 ]
 
+
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
@@ -55,7 +62,9 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
+
 ROOT_URLCONF = "core.urls"
+
 
 TEMPLATES = [
     {
@@ -72,7 +81,9 @@ TEMPLATES = [
     },
 ]
 
+
 WSGI_APPLICATION = "core.wsgi.application"
+
 
 # DATABASE
 if os.environ.get("DATABASE_URL"):
@@ -94,21 +105,35 @@ else:
         }
     }
 
+
 # Password Validation
 AUTH_PASSWORD_VALIDATORS = [
     {
-        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
+        "NAME": (
+            "django.contrib.auth.password_validation."
+            "UserAttributeSimilarityValidator"
+        ),
     },
     {
-        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "NAME": (
+            "django.contrib.auth.password_validation."
+            "MinimumLengthValidator"
+        ),
     },
     {
-        "NAME": "django.contrib.auth.password_validation.CommonPasswordValidator",
+        "NAME": (
+            "django.contrib.auth.password_validation."
+            "CommonPasswordValidator"
+        ),
     },
     {
-        "NAME": "django.contrib.auth.password_validation.NumericPasswordValidator",
+        "NAME": (
+            "django.contrib.auth.password_validation."
+            "NumericPasswordValidator"
+        ),
     },
 ]
+
 
 # Internationalization
 LANGUAGE_CODE = "en-us"
@@ -116,33 +141,43 @@ TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
 
+
 # Static Files
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+STATICFILES_STORAGE = (
+    "whitenoise.storage.CompressedManifestStaticFilesStorage"
+)
+
 
 # Media Files
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+
 # Default Primary Key
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+
 # CORS
 CORS_ALLOW_ALL_ORIGINS = True
+
 
 # Django REST Framework
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
-    )
+    ),
 }
+
 
 # JWT Configuration
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
 }
+
+
 # Cache Configuration
 CACHES = {
     "default": {
@@ -151,19 +186,37 @@ CACHES = {
     }
 }
 
-# Email Configuration
+
+# Email Configuration - Brevo SMTP
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 
-EMAIL_HOST = "smtp.gmail.com"
-EMAIL_PORT = 587
-EMAIL_USE_TLS = True
+EMAIL_HOST = config(
+    "EMAIL_HOST",
+    default="smtp-relay.brevo.com",
+)
+
+EMAIL_PORT = config(
+    "EMAIL_PORT",
+    default=587,
+    cast=int,
+)
+
+EMAIL_USE_TLS = config(
+    "EMAIL_USE_TLS",
+    default=True,
+    cast=bool,
+)
 
 EMAIL_HOST_USER = config("EMAIL_HOST_USER")
 EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD")
 
 DEFAULT_FROM_EMAIL = config(
     "DEFAULT_FROM_EMAIL",
-    default=EMAIL_HOST_USER,
+    default="agriconnectofficials@gmail.com",
 )
 
-EMAIL_TIMEOUT = 10
+EMAIL_TIMEOUT = config(
+    "EMAIL_TIMEOUT",
+    default=20,
+    cast=int,
+)
