@@ -44,10 +44,6 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
 
-    # Cloudinary
-    "cloudinary",
-    "cloudinary_storage",
-
     # Local applications
     "accounts",
     "crops",
@@ -62,7 +58,13 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
+
+    # Keep staticfiles before Cloudinary storage
     "django.contrib.staticfiles",
+
+    # Cloudinary - only for uploaded media
+    "cloudinary_storage",
+    "cloudinary",
 ]
 
 
@@ -136,9 +138,7 @@ if os.environ.get("DATABASE_URL"):
 else:
     DATABASES = {
         "default": {
-            "ENGINE": (
-                "django.db.backends.postgresql"
-            ),
+            "ENGINE": "django.db.backends.postgresql",
             "NAME": config("DB_NAME"),
             "USER": config("DB_USER"),
             "PASSWORD": config("DB_PASSWORD"),
@@ -219,7 +219,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 
 STORAGES = {
-    # Uploaded images will be stored on Cloudinary
+    # User-uploaded images will be stored on Cloudinary
     "default": {
         "BACKEND": (
             "cloudinary_storage.storage."
@@ -227,7 +227,7 @@ STORAGES = {
         ),
     },
 
-    # Static files will still be handled by WhiteNoise
+    # Django static files will be handled by WhiteNoise
     "staticfiles": {
         "BACKEND": (
             "whitenoise.storage."
