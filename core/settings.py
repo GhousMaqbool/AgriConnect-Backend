@@ -1,18 +1,26 @@
 import os
+
 import dj_database_url
 
-from pathlib import Path
-from decouple import config
 from datetime import timedelta
+from pathlib import Path
+
+from decouple import config
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+# =========================================================
 # SECURITY
+# =========================================================
+
 SECRET_KEY = config(
     "SECRET_KEY",
-    default=os.environ.get("SECRET_KEY", "local-secret-key"),
+    default=os.environ.get(
+        "SECRET_KEY",
+        "local-secret-key",
+    ),
 )
 
 DEBUG = config(
@@ -27,12 +35,20 @@ ALLOWED_HOSTS = config(
 ).split(",")
 
 
-# Applications
+# =========================================================
+# APPLICATIONS
+# =========================================================
+
 INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
 
+    # Cloudinary
+    "cloudinary",
+    "cloudinary_storage",
+
+    # Local applications
     "accounts",
     "crops",
     "inquiries",
@@ -40,6 +56,7 @@ INSTALLED_APPS = [
     "chat",
     "weather",
 
+    # Django applications
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -48,6 +65,10 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
 ]
 
+
+# =========================================================
+# MIDDLEWARE
+# =========================================================
 
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
@@ -66,16 +87,32 @@ MIDDLEWARE = [
 ROOT_URLCONF = "core.urls"
 
 
+# =========================================================
+# TEMPLATES
+# =========================================================
+
 TEMPLATES = [
     {
-        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "BACKEND": (
+            "django.template.backends.django."
+            "DjangoTemplates"
+        ),
         "DIRS": [],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
-                "django.template.context_processors.request",
-                "django.contrib.auth.context_processors.auth",
-                "django.contrib.messages.context_processors.messages",
+                (
+                    "django.template.context_processors."
+                    "request"
+                ),
+                (
+                    "django.contrib.auth.context_processors."
+                    "auth"
+                ),
+                (
+                    "django.contrib.messages."
+                    "context_processors.messages"
+                ),
             ],
         },
     },
@@ -85,7 +122,10 @@ TEMPLATES = [
 WSGI_APPLICATION = "core.wsgi.application"
 
 
+# =========================================================
 # DATABASE
+# =========================================================
+
 if os.environ.get("DATABASE_URL"):
     DATABASES = {
         "default": dj_database_url.config(
@@ -96,7 +136,9 @@ if os.environ.get("DATABASE_URL"):
 else:
     DATABASES = {
         "default": {
-            "ENGINE": "django.db.backends.postgresql",
+            "ENGINE": (
+                "django.db.backends.postgresql"
+            ),
             "NAME": config("DB_NAME"),
             "USER": config("DB_USER"),
             "PASSWORD": config("DB_PASSWORD"),
@@ -106,7 +148,10 @@ else:
     }
 
 
-# Password Validation
+# =========================================================
+# PASSWORD VALIDATION
+# =========================================================
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": (
@@ -135,59 +180,124 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
-# Internationalization
+# =========================================================
+# INTERNATIONALIZATION
+# =========================================================
+
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
+
 USE_I18N = True
 USE_TZ = True
 
 
-# Static Files
-STATIC_URL = "static/"
+# =========================================================
+# CLOUDINARY CONFIGURATION
+# =========================================================
+
+CLOUDINARY_STORAGE = {
+    "CLOUD_NAME": config(
+        "CLOUDINARY_CLOUD_NAME",
+    ),
+    "API_KEY": config(
+        "CLOUDINARY_API_KEY",
+    ),
+    "API_SECRET": config(
+        "CLOUDINARY_API_SECRET",
+    ),
+    "SECURE": True,
+}
+
+
+# =========================================================
+# STATIC AND MEDIA STORAGE
+# =========================================================
+
+STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_STORAGE = (
-    "whitenoise.storage.CompressedManifestStaticFilesStorage"
-)
 
-
-# Media Files
 MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+
+STORAGES = {
+    # Uploaded images will be stored on Cloudinary
+    "default": {
+        "BACKEND": (
+            "cloudinary_storage.storage."
+            "MediaCloudinaryStorage"
+        ),
+    },
+
+    # Static files will still be handled by WhiteNoise
+    "staticfiles": {
+        "BACKEND": (
+            "whitenoise.storage."
+            "CompressedManifestStaticFilesStorage"
+        ),
+    },
+}
 
 
-# Default Primary Key
+# =========================================================
+# DEFAULT PRIMARY KEY
+# =========================================================
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
+# =========================================================
 # CORS
+# =========================================================
+
 CORS_ALLOW_ALL_ORIGINS = True
 
 
-# Django REST Framework
+# =========================================================
+# DJANGO REST FRAMEWORK
+# =========================================================
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        (
+            "rest_framework_simplejwt.authentication."
+            "JWTAuthentication"
+        ),
     ),
 }
 
 
-# JWT Configuration
+# =========================================================
+# JWT CONFIGURATION
+# =========================================================
+
 SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ACCESS_TOKEN_LIFETIME": timedelta(
+        minutes=30,
+    ),
+    "REFRESH_TOKEN_LIFETIME": timedelta(
+        days=7,
+    ),
 }
 
 
-# Cache Configuration
+# =========================================================
+# CACHE CONFIGURATION
+# =========================================================
+
 CACHES = {
     "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "BACKEND": (
+            "django.core.cache.backends.locmem."
+            "LocMemCache"
+        ),
         "LOCATION": "agriconnect-weather-cache",
     }
 }
 
 
-# Email Configuration - Brevo HTTPS API
+# =========================================================
+# EMAIL CONFIGURATION - BREVO HTTPS API
+# =========================================================
+
 BREVO_API_KEY = config(
     "BREVO_API_KEY",
     default="",
