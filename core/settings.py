@@ -270,14 +270,24 @@ REST_FRAMEWORK = {
 # =========================================================
 
 SIMPLE_JWT = {
+    # Access token valid for 1 day (Testing Purpose)
     "ACCESS_TOKEN_LIFETIME": timedelta(
-        minutes=30,
+        days=1,
     ),
-    "REFRESH_TOKEN_LIFETIME": timedelta(
-        days=7,
-    ),
-}
 
+    # Refresh token valid for 30 days
+    "REFRESH_TOKEN_LIFETIME": timedelta(
+        days=30,
+    ),
+
+    # Refresh token will remain the same
+    "ROTATE_REFRESH_TOKENS": False,
+
+    # Blacklist is disabled because rotation is disabled
+    "BLACKLIST_AFTER_ROTATION": False,
+
+    "AUTH_HEADER_TYPES": ("Bearer",),
+}
 
 # =========================================================
 # CACHE CONFIGURATION
