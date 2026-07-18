@@ -4,11 +4,7 @@ from .models import Crop
 
 
 class CropSerializer(serializers.ModelSerializer):
-    farmer_name = serializers.CharField(
-        source="farmer.username",
-        read_only=True,
-    )
-
+    farmer_name = serializers.SerializerMethodField()
     image_url = serializers.SerializerMethodField()
 
     class Meta:
@@ -46,10 +42,19 @@ class CropSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id",
             "farmer",
+            "farmer_name",
             "image_url",
             "created_at",
             "updated_at",
         ]
+
+    def get_farmer_name(self, obj):
+        full_name = obj.farmer.get_full_name().strip()
+
+        if full_name:
+            return full_name
+
+        return obj.farmer.username
 
     def get_image_url(self, obj):
         if not obj.image:
