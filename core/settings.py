@@ -13,18 +13,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # =========================================================
 # SECURITY
-# =========================================================
+SECRET_KEY = config("SECRET_KEY", default=os.environ.get("SECRET_KEY", "local-secret-key"))
+DEBUG = config("DEBUG", default=False, cast=bool)
 
-SECRET_KEY = config(
-    "SECRET_KEY",
-    default=os.environ.get(
-        "SECRET_KEY",
-        "local-secret-key",
-    ),
-)
-
-DEBUG = config(
-    "DEBUG",
+ENABLE_MARKET_INTELLIGENCE = config(
+    "ENABLE_MARKET_INTELLIGENCE",
     default=False,
     cast=bool,
 )
@@ -34,11 +27,17 @@ ALLOWED_HOSTS = config(
     default="localhost,127.0.0.1,.onrender.com",
 ).split(",")
 
+OPENWEATHER_API_KEY = config(
+    "OPENWEATHER_API_KEY",
+    default="",
+)
 
-# =========================================================
-# APPLICATIONS
-# =========================================================
+# ALLOWED_HOSTS = config(
+#     "ALLOWED_HOSTS",
+#     default="localhost,127.0.0.1,10.0.2.2,.onrender.com"
+# ).split(",")
 
+# Applications
 INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
@@ -51,6 +50,7 @@ INSTALLED_APPS = [
     "notifications_app",
     "chat",
     "weather",
+    "admin_api",
 
     # Django applications
     "django.contrib.admin",
@@ -61,16 +61,10 @@ INSTALLED_APPS = [
 
     # Keep staticfiles before Cloudinary storage
     "django.contrib.staticfiles",
-
-    # Cloudinary - only for uploaded media
-    "cloudinary_storage",
-    "cloudinary",
 ]
 
-
-# =========================================================
-# MIDDLEWARE
-# =========================================================
+if ENABLE_MARKET_INTELLIGENCE:
+    INSTALLED_APPS.append("market_intelligence")
 
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
@@ -303,28 +297,15 @@ CACHES = {
     }
 }
 
+EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 
-# =========================================================
-# EMAIL CONFIGURATION - BREVO HTTPS API
-# =========================================================
+EMAIL_HOST = "smtp.gmail.com"
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
 
-BREVO_API_KEY = config(
-    "BREVO_API_KEY",
-    default="",
-)
+EMAIL_HOST_USER = "saadjoyia9@gmail.com"
+EMAIL_HOST_PASSWORD = "btou fkgk bmuq bqtg"
 
-DEFAULT_FROM_EMAIL = config(
-    "DEFAULT_FROM_EMAIL",
-    default="agriconnectofficials@gmail.com",
-)
+DEFAULT_FROM_EMAIL = "saadjoyia9@gmail.com"
 
-DEFAULT_FROM_NAME = config(
-    "DEFAULT_FROM_NAME",
-    default="AgriConnect",
-)
-
-EMAIL_TIMEOUT = config(
-    "EMAIL_TIMEOUT",
-    default=20,
-    cast=int,
-)
+EMAIL_TIMEOUT = 10

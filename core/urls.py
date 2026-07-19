@@ -17,6 +17,8 @@ urlpatterns = [
     path("api/inquiries/", include("inquiries.urls")),
 
     # Notification APIs
+    path('api/notifications/', include('notifications_app.urls')),
+    
     path(
         "api/notifications/",
         include("notifications_app.urls"),
@@ -27,7 +29,17 @@ urlpatterns = [
 
     # Weather APIs
     path("api/weather/", include("weather.urls")),
+    # Admin APIs
+    path("api/admin/", include("admin_api.urls")),
 ]
+
+if settings.ENABLE_MARKET_INTELLIGENCE:
+    urlpatterns.append(
+        path(
+            "api/market/",
+            include("market_intelligence.urls"),
+        )
+    )
 
 
 # Serve uploaded media files
