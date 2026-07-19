@@ -1,11 +1,10 @@
-from django.db import models
 from django.contrib.auth.models import User
+from django.db import models
 
 from crops.models import Crop
 
 
 class Inquiry(models.Model):
-
     STATUS_CHOICES = (
         ('pending', 'Pending'),
         ('accepted', 'Accepted'),
@@ -47,6 +46,11 @@ class Inquiry(models.Model):
         null=True
     )
 
+    delivery_date = models.DateField(
+        blank=True,
+        null=True
+    )
+
     status = models.CharField(
         max_length=20,
         choices=STATUS_CHOICES,
@@ -60,4 +64,7 @@ class Inquiry(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return f"{self.buyer.username} -> {self.crop.name}"
+        return (
+            f"{self.buyer.username} -> "
+            f"{self.crop.name} ({self.status})"
+        )

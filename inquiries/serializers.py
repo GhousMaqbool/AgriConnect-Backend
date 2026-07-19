@@ -6,10 +6,6 @@ from .models import Inquiry
 
 
 def get_user_display_name(user):
-    """
-    User ka full name return karta hai.
-    Full name missing ho to username fallback hota hai.
-    """
     full_name = user.get_full_name().strip()
     return full_name or user.username
 
@@ -17,6 +13,14 @@ def get_user_display_name(user):
 class InquirySerializer(serializers.ModelSerializer):
     crop_name = serializers.CharField(
         source='crop.name',
+        read_only=True
+    )
+
+    crop_image = serializers.SerializerMethodField()
+    image_url = serializers.SerializerMethodField()
+
+    crop_unit = serializers.CharField(
+        source='crop.unit',
         read_only=True
     )
 
@@ -34,6 +38,9 @@ class InquirySerializer(serializers.ModelSerializer):
 
             'crop',
             'crop_name',
+            'crop_image',
+            'image_url',
+            'crop_unit',
 
             'buyer',
             'buyer_name',
@@ -44,6 +51,7 @@ class InquirySerializer(serializers.ModelSerializer):
             'message',
             'offered_price',
             'quantity_requested',
+            'delivery_date',
             'status',
 
             'conversation_id',
@@ -77,7 +85,33 @@ class InquirySerializer(serializers.ModelSerializer):
                 'required': True,
                 'allow_null': False,
             },
+            'delivery_date': {
+                'required': False,
+                'allow_null': True,
+            },
         }
+
+    def get_crop_image_url(self, obj):
+        if not obj.crop.image:
+            return ''
+
+        try:
+            image_url = obj.crop.image.url
+        except (ValueError, AttributeError):
+            return ''
+
+        request = self.context.get('request')
+
+        if request and image_url.startswith('/'):
+            return request.build_absolute_uri(image_url)
+
+        return image_url
+
+    def get_crop_image(self, obj):
+        return self.get_crop_image_url(obj)
+
+    def get_image_url(self, obj):
+        return self.get_crop_image_url(obj)
 
     def get_buyer_name(self, obj):
         return get_user_display_name(obj.buyer)
@@ -105,7 +139,7 @@ class InquirySerializer(serializers.ModelSerializer):
 
         if not value:
             raise serializers.ValidationError(
-                "Inquiry message is required."
+                'Inquiry message is required.'
             )
 
         return value
@@ -113,7 +147,7 @@ class InquirySerializer(serializers.ModelSerializer):
     def validate_offered_price(self, value):
         if value is None or value <= Decimal('0'):
             raise serializers.ValidationError(
-                "Offered price must be greater than zero."
+                'Offered price must be greater than zero.'
             )
 
         return value
@@ -121,7 +155,7 @@ class InquirySerializer(serializers.ModelSerializer):
     def validate_quantity_requested(self, value):
         if value is None or value <= Decimal('0'):
             raise serializers.ValidationError(
-                "Requested quantity must be greater than zero."
+                'Requested quantity must be greater than zero.'
             )
 
         return value
@@ -146,16 +180,15 @@ class InquirySerializer(serializers.ModelSerializer):
                 'crop': 'You cannot send an inquiry for your own crop.'
             })
 
-        crop_quantity = getattr(crop, 'quantity', None)
-
-        if crop_quantity is not None and quantity_requested is not None:
+        if quantity_requested is not None:
             try:
-                available_quantity = Decimal(str(crop_quantity))
+                available_quantity = Decimal(str(crop.quantity))
 
                 if quantity_requested > available_quantity:
                     raise serializers.ValidationError({
                         'quantity_requested': (
-                            f"Only {available_quantity} quantity is available."
+                            f'Only {available_quantity} '
+                            f'{crop.unit} is available.'
                         )
                     })
             except (InvalidOperation, TypeError, ValueError):
