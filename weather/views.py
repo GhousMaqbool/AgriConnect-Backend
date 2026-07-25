@@ -15,13 +15,13 @@ def get_weather(request):
     longitude = request.GET.get("longitude")
 
     api_key = config("OPENWEATHER_API_KEY", default=None)
+    print("API KEY:", api_key)
 
     if not api_key:
         return Response(
             {"success": False, "error": "OpenWeatherMap API key missing"},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
-
     cache_key = f"openweather_{city.strip().lower() if city else latitude}_{longitude or ''}"
     cached_weather = cache.get(cache_key)
 
