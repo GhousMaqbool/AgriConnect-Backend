@@ -184,60 +184,102 @@ class LoginView(APIView):
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
 
-        if serializer.is_valid():
-            email = serializer.validated_data["email"]
-            password = serializer.validated_data["password"]
-
-            try:
-                user_obj = User.objects.get(email=email)
-            except User.DoesNotExist:
-                return Response(
-                    {"error": "Invalid email or password"},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
-
-            if not user_obj.is_active or not user_obj.profile.is_email_verified:
-                return Response(
-        {
-            "error": "Please complete registration first",
-            "requires_registration": True,
-        },
-        status=status.HTTP_403_FORBIDDEN,
-    )
-
-            user = authenticate(
-                username=user_obj.username,
-                password=password,
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-            if user is not None:
-                refresh = RefreshToken.for_user(user)
+        email = serializer.validated_data["email"].strip().lower()
+        password = serializer.validated_data["password"]
 
-                return Response(
-                    {
-                        "message": "Login successful",
-                        "user": {
-                            "id": user.id,
-                            "username": user.username,
-                            "email": user.email,
-                            "role": user.profile.role,
-                            "phone": user.profile.phone,
-                            "address": user.profile.address,
-                        },
-                        "tokens": {
-                            "refresh": str(refresh),
-                            "access": str(refresh.access_token),
-                        },
-                    },
-                    status=status.HTTP_200_OK,
-                )
-
+        try:
+            user_obj = User.objects.select_related("profile").get(
+                email__iexact=email,
+            )
+        except User.DoesNotExist:
             return Response(
                 {"error": "Invalid email or password"},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        # Check the password before revealing account state. Django's
+        # authenticate() returns None for inactive users, so check_password()
+        # is required to distinguish a suspended account safely.
+        if not user_obj.check_password(password):
+            return Response(
+                {"error": "Invalid email or password"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        try:
+            profile = user_obj.profile
+        except Exception:
+            logger.exception(
+                "User profile was not found during login for %s",
+                email,
+            )
+            return Response(
+                {"error": "Your account profile could not be found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not profile.is_email_verified:
+            return Response(
+                {
+                    "error": "Please verify your email before logging in.",
+                    "requires_email_verification": True,
+                    "email": user_obj.email,
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not user_obj.is_active:
+            return Response(
+                {
+                    "error": (
+                        "Your account has been suspended. "
+                        "Please contact support."
+                    ),
+                    "account_suspended": True,
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        user = authenticate(
+            request=request,
+            username=user_obj.username,
+            password=password,
+        )
+
+        if user is None:
+            return Response(
+                {"error": "Invalid email or password"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        refresh = RefreshToken.for_user(user)
+        full_name = user.get_full_name().strip() or user.username
+
+        return Response(
+            {
+                "message": "Login successful",
+                "user": {
+                    "id": user.id,
+                    "username": user.username,
+                    "full_name": full_name,
+                    "email": user.email,
+                    "role": profile.role,
+                    "phone": profile.phone,
+                    "address": profile.address,
+                },
+                "tokens": {
+                    "refresh": str(refresh),
+                    "access": str(refresh.access_token),
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class ForgotPasswordView(APIView):
@@ -274,6 +316,18 @@ class ForgotPasswordView(APIView):
                     "details": str(error),
                 },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        if profile.is_email_verified and not user.is_active:
+            return Response(
+                {
+                    "error": (
+                        "Your account has been suspended. "
+                        "Please contact support."
+                    ),
+                    "account_suspended": True,
+                },
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         otp = str(random.randint(100000, 999999))
@@ -397,8 +451,9 @@ class ResetPasswordView(APIView):
                 )
 
             user.set_password(new_password)
-            user.is_active = True
-            user.save()
+            # Never reactivate a suspended account through password reset.
+            # Account activation is controlled by email verification or admin.
+            user.save(update_fields=["password"])
 
             profile.reset_otp = None
             profile.reset_otp_expiry = None
