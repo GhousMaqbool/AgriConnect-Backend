@@ -30,5 +30,3 @@ market_intelligence/ml/models/
 *_test_predictions.csv
 *_evaluation_report.json
 *_model_metrics.json
-# Market Intelligence AI module
-market_intelligence/
