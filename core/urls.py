@@ -17,21 +17,30 @@ urlpatterns = [
     path("api/inquiries/", include("inquiries.urls")),
 
     # Notification APIs
-    path('api/notifications/', include('notifications_app.urls')),
-    
     path(
         "api/notifications/",
         include("notifications_app.urls"),
     ),
 
     # Chat APIs
-    path("api/chats/", include("chat.urls")),
+    path(
+        "api/chat/",
+        include("chat.urls"),
+    ),
 
     # Weather APIs
-    path("api/weather/", include("weather.urls")),
+    path(
+        "api/weather/",
+        include("weather.urls"),
+    ),
+
     # Admin APIs
-    path("api/admin/", include("admin_api.urls")),
+    path(
+        "api/admin/",
+        include("admin_api.urls"),
+    ),
 ]
+
 
 if settings.ENABLE_MARKET_INTELLIGENCE:
     urlpatterns.append(
@@ -42,7 +51,6 @@ if settings.ENABLE_MARKET_INTELLIGENCE:
     )
 
 
-# Serve uploaded media files
 urlpatterns += static(
     settings.MEDIA_URL,
     document_root=settings.MEDIA_ROOT,
