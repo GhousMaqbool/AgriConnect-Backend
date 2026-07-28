@@ -224,6 +224,54 @@ class LoginView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        primary_admin_email = (
+            settings.PRIMARY_ADMIN_EMAIL
+            .strip()
+            .casefold()
+        )
+        user_email = (
+            user_obj.email or ""
+        ).strip().casefold()
+
+        has_admin_identity = (
+            user_obj.is_staff
+            or profile.role == "admin"
+        )
+        is_primary_admin_email = bool(
+            primary_admin_email
+        ) and user_email == primary_admin_email
+
+        # Legacy or unauthorized administrator accounts must never receive
+        # application access, even if their password is correct.
+        if has_admin_identity and not is_primary_admin_email:
+            return Response(
+                {
+                    "error": (
+                        "This administrator account "
+                        "is not authorized."
+                    ),
+                    "admin_access_denied": True,
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        # The configured primary email must also retain both Django staff
+        # status and the application-level admin role.
+        if is_primary_admin_email and (
+            not user_obj.is_staff
+            or profile.role != "admin"
+        ):
+            return Response(
+                {
+                    "error": (
+                        "Primary administrator account "
+                        "is not configured correctly."
+                    ),
+                    "admin_configuration_error": True,
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         if not profile.is_email_verified:
             return Response(
                 {

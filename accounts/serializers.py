@@ -1,7 +1,14 @@
+from django.conf import settings
 from django.contrib.auth.models import User
 from rest_framework import serializers
 
 from .models import UserProfile
+
+
+PUBLIC_ROLE_CHOICES = (
+    ("farmer", "Farmer"),
+    ("buyer", "Buyer"),
+)
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -16,7 +23,7 @@ class RegisterSerializer(serializers.Serializer):
         min_length=6,
     )
     role = serializers.ChoiceField(
-        choices=UserProfile.ROLE_CHOICES,
+        choices=PUBLIC_ROLE_CHOICES,
     )
     phone = serializers.CharField(
         required=False,
@@ -30,12 +37,11 @@ class RegisterSerializer(serializers.Serializer):
     def validate(self, data):
         if data["password"] != data["password2"]:
             raise serializers.ValidationError(
-                {
-                    "password": "Passwords do not match",
-                }
+                {"password": "Passwords do not match"}
             )
 
         clean_email = data["email"].strip().lower()
+        data["email"] = clean_email
 
         existing_user = User.objects.filter(
             email__iexact=clean_email,
@@ -47,15 +53,37 @@ class RegisterSerializer(serializers.Serializer):
             except UserProfile.DoesNotExist:
                 profile = None
 
+            primary_admin_email = (
+                settings.PRIMARY_ADMIN_EMAIL
+                .strip()
+                .casefold()
+            )
+
+            is_protected_admin = (
+                existing_user.is_staff
+                or (
+                    profile is not None
+                    and profile.role == "admin"
+                )
+                or (
+                    bool(primary_admin_email)
+                    and clean_email.casefold()
+                    == primary_admin_email
+                )
+            )
+
+            if is_protected_admin:
+                raise serializers.ValidationError(
+                    {"email": "Email already exists"}
+                )
+
             if (
                 existing_user.is_active
                 and profile is not None
                 and profile.is_email_verified
             ):
                 raise serializers.ValidationError(
-                    {
-                        "email": "Email already exists",
-                    }
+                    {"email": "Email already exists"}
                 )
 
             data["existing_incomplete_user"] = existing_user
@@ -67,7 +95,6 @@ class RegisterSerializer(serializers.Serializer):
             "existing_incomplete_user",
             None,
         )
-
         validated_data.pop("password2", None)
 
         full_name = validated_data["username"].strip()
@@ -82,7 +109,6 @@ class RegisterSerializer(serializers.Serializer):
             existing_user.email = email
             existing_user.set_password(password)
             existing_user.is_active = True
-
             existing_user.save(
                 update_fields=[
                     "first_name",
@@ -101,16 +127,13 @@ class RegisterSerializer(serializers.Serializer):
                     "is_email_verified": True,
                 },
             )
-
             profile.role = role
             profile.phone = phone
             profile.address = address
             profile.email_otp = None
             profile.email_otp_expiry = None
             profile.is_email_verified = True
-
             profile.save()
-
             return existing_user
 
         base_username = email.split("@")[0].replace(" ", "")
@@ -128,7 +151,6 @@ class RegisterSerializer(serializers.Serializer):
             first_name=full_name,
             is_active=True,
         )
-
         UserProfile.objects.create(
             user=user,
             role=role,
@@ -138,15 +160,12 @@ class RegisterSerializer(serializers.Serializer):
             email_otp_expiry=None,
             is_email_verified=True,
         )
-
         return user
 
 
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField()
-    password = serializers.CharField(
-        write_only=True,
-    )
+    password = serializers.CharField(write_only=True)
 
 
 class ForgotPasswordSerializer(serializers.Serializer):
@@ -155,16 +174,12 @@ class ForgotPasswordSerializer(serializers.Serializer):
 
 class VerifyResetOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
-    otp = serializers.CharField(
-        max_length=6,
-    )
+    otp = serializers.CharField(max_length=6)
 
 
 class ResetPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField()
-    otp = serializers.CharField(
-        max_length=6,
-    )
+    otp = serializers.CharField(max_length=6)
     new_password = serializers.CharField(
         min_length=6,
         write_only=True,
@@ -173,9 +188,7 @@ class ResetPasswordSerializer(serializers.Serializer):
 
 class VerifyEmailOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
-    otp = serializers.CharField(
-        max_length=6,
-    )
+    otp = serializers.CharField(max_length=6)
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
@@ -184,22 +197,18 @@ class UserProfileSerializer(serializers.ModelSerializer):
         required=False,
         allow_blank=True,
     )
-
     email = serializers.EmailField(
         source="user.email",
         read_only=True,
     )
-
     date_joined = serializers.DateTimeField(
         source="user.date_joined",
         read_only=True,
     )
-
     is_verified = serializers.BooleanField(
         source="is_email_verified",
         read_only=True,
     )
-
     profile_image = serializers.ImageField(
         required=False,
         allow_null=True,
@@ -207,7 +216,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = UserProfile
-
         fields = [
             "id",
             "full_name",
@@ -219,7 +227,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "is_verified",
             "date_joined",
         ]
-
         read_only_fields = [
             "id",
             "email",
@@ -230,12 +237,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
     def validate_full_name(self, value):
         clean_name = value.strip()
-
         if not clean_name:
             raise serializers.ValidationError(
-                "Full name cannot be empty.",
+                "Full name cannot be empty."
             )
-
         return clean_name
 
     def validate_phone(self, value):
@@ -246,29 +251,18 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         user_data = validated_data.pop("user", {})
-
         first_name = user_data.get("first_name")
 
         if first_name is not None:
             instance.user.first_name = first_name.strip()
-
-            instance.user.save(
-                update_fields=[
-                    "first_name",
-                ],
-            )
+            instance.user.save(update_fields=["first_name"])
 
         if "phone" in validated_data:
             instance.phone = validated_data["phone"]
-
         if "address" in validated_data:
             instance.address = validated_data["address"]
-
         if "profile_image" in validated_data:
-            instance.profile_image = validated_data[
-                "profile_image"
-            ]
+            instance.profile_image = validated_data["profile_image"]
 
         instance.save()
-
         return instance

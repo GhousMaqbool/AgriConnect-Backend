@@ -1,10 +1,8 @@
 import os
-
-import dj_database_url
-
 from datetime import timedelta
 from pathlib import Path
 
+import dj_database_url
 from decouple import config
 
 
@@ -13,7 +11,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # =========================================================
 # SECURITY
-SECRET_KEY = config("SECRET_KEY", default=os.environ.get("SECRET_KEY", "local-secret-key"))
+# =========================================================
+
+SECRET_KEY = config(
+    "SECRET_KEY",
+    default=os.environ.get("SECRET_KEY", "local-secret-key"),
+)
 DEBUG = config("DEBUG", default=False, cast=bool)
 
 ENABLE_MARKET_INTELLIGENCE = config(
@@ -32,12 +35,17 @@ OPENWEATHER_API_KEY = config(
     default="",
 )
 
-# ALLOWED_HOSTS = config(``
-#     "ALLOWED_HOSTS",
-#     default="localhost,127.0.0.1,10.0.2.2,.onrender.com"
-# ).split(",")
+# Only this email may use the application admin role and admin APIs.
+PRIMARY_ADMIN_EMAIL = config(
+    "PRIMARY_ADMIN_EMAIL",
+    default="",
+).strip().lower()
 
-# Applications
+
+# =========================================================
+# APPLICATIONS
+# =========================================================
+
 INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
@@ -58,19 +66,17 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
-
-    # Keep staticfiles before Cloudinary storage
     "django.contrib.staticfiles",
 ]
 
 if ENABLE_MARKET_INTELLIGENCE:
     INSTALLED_APPS.append("market_intelligence")
 
+
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
-
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -180,13 +186,12 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
-
 USE_I18N = True
 USE_TZ = True
 
 
 # =========================================================
-# CLOUDINARY CONFIGURATION
+# CLOUDINARY
 # =========================================================
 
 CLOUDINARY_STORAGE = {
@@ -209,19 +214,15 @@ CLOUDINARY_STORAGE = {
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-
 MEDIA_URL = "/media/"
 
 STORAGES = {
-    # User-uploaded images will be stored on Cloudinary
     "default": {
         "BACKEND": (
             "cloudinary_storage.storage."
             "MediaCloudinaryStorage"
         ),
     },
-
-    # Django static files will be handled by WhiteNoise
     "staticfiles": {
         "BACKEND": (
             "whitenoise.storage."
@@ -230,10 +231,6 @@ STORAGES = {
     },
 }
 
-
-# =========================================================
-# DEFAULT PRIMARY KEY
-# =========================================================
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -260,31 +257,21 @@ REST_FRAMEWORK = {
 
 
 # =========================================================
-# JWT CONFIGURATION
+# JWT
 # =========================================================
 
 SIMPLE_JWT = {
-    # Access token valid for 1 day (Testing Purpose)
-    "ACCESS_TOKEN_LIFETIME": timedelta(
-        days=1,
-    ),
-
-    # Refresh token valid for 30 days
-    "REFRESH_TOKEN_LIFETIME": timedelta(
-        days=30,
-    ),
-
-    # Refresh token will remain the same
+    # Testing configuration. Reduce this lifetime before final production.
+    "ACCESS_TOKEN_LIFETIME": timedelta(days=1),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=30),
     "ROTATE_REFRESH_TOKENS": False,
-
-    # Blacklist is disabled because rotation is disabled
     "BLACKLIST_AFTER_ROTATION": False,
-
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+
 # =========================================================
-# CACHE CONFIGURATION
+# CACHE
 # =========================================================
 
 CACHES = {
@@ -297,15 +284,26 @@ CACHES = {
     }
 }
 
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 
-EMAIL_HOST = "smtp.gmail.com"
-EMAIL_PORT = 587
-EMAIL_USE_TLS = True
+# =========================================================
+# BREVO EMAIL API
+# =========================================================
 
-EMAIL_HOST_USER = "saadjoyia9@gmail.com"
-EMAIL_HOST_PASSWORD = "btou fkgk bmuq bqtg"
-
-DEFAULT_FROM_EMAIL = "saadjoyia9@gmail.com"
-
-EMAIL_TIMEOUT = 10
+# No email password or API key should ever be hardcoded here.
+BREVO_API_KEY = config(
+    "BREVO_API_KEY",
+    default="",
+)
+DEFAULT_FROM_NAME = config(
+    "DEFAULT_FROM_NAME",
+    default="AgriConnect",
+)
+DEFAULT_FROM_EMAIL = config(
+    "DEFAULT_FROM_EMAIL",
+    default="",
+)
+EMAIL_TIMEOUT = config(
+    "EMAIL_TIMEOUT",
+    default=10,
+    cast=int,
+)
