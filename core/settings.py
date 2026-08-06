@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     "chat",
     "weather",
     "admin_api",
+    "ai_agent",
 
     # Django applications
     "django.contrib.admin",
@@ -230,6 +231,20 @@ STORAGES = {
         ),
     },
 }
+
+# =========================================================
+# OPENAI
+# =========================================================
+
+OPENAI_API_KEY = config(
+    "OPENAI_API_KEY",
+    default="",
+)
+
+OPENAI_MODEL = config(
+    "OPENAI_MODEL",
+    default="gpt-5.5",
+)
 
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
