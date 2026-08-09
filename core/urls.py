@@ -33,6 +33,11 @@ urlpatterns = [
         "api/weather/",
         include("weather.urls"),
     ),
+    
+    path(
+        "api/ai/",
+        include("ai_agent.urls"),
+    ),
 
     # Admin APIs
     path(

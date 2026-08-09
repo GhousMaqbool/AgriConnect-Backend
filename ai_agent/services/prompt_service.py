@@ -27,7 +27,11 @@ class PromptService:
         Build the static system prompt.
         """
 
-        role = getattr(context.user, "role", "").lower()
+        role = getattr(
+            getattr(context.user, "profile", None),
+            "role",
+            "",
+        ).lower()
 
         role_prompt = ""
 

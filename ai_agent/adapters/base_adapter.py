@@ -1,22 +1,18 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
 
-from ai_agent.types.tool_call import ToolCall
+from ai_agent.types.llm_response import LLMResponse
 from ai_agent.types.tool_context import ToolContext
 from ai_agent.types.tool_result import ToolResult
 
 
 class BaseAdapter(ABC):
     """
-    Base interface for all Large Language Model (LLM) providers.
+    Base interface for all LLM providers.
 
-    Supported providers:
-        - OpenAI
-        - Gemini
-        - Claude
-        - Ollama
+    Every provider (Gemini, OpenAI, Claude, etc.)
+    must implement this interface.
     """
 
     # ------------------------------------------------------------------
@@ -27,7 +23,7 @@ class BaseAdapter(ABC):
     @abstractmethod
     def provider(self) -> str:
         """
-        LLM provider name.
+        Provider name.
         """
         raise NotImplementedError
 
@@ -40,62 +36,36 @@ class BaseAdapter(ABC):
         raise NotImplementedError
 
     # ------------------------------------------------------------------
-    # Initial Chat
+    # First Generation
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def chat(
+    def generate(
         self,
         *,
         system_prompt: str,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
+        messages: list[dict],
+        tools: list[dict],
         context: ToolContext,
-    ) -> dict[str, Any]:
+    ) -> LLMResponse:
         """
-        Send the initial request to the LLM.
-
-        Returns the raw provider response.
+        Generate the initial LLM response.
         """
         raise NotImplementedError
 
     # ------------------------------------------------------------------
-    # Continue Conversation
+    # Continue Generation
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def continue_chat(
+    def continue_generation(
         self,
         *,
-        previous_response_id: str,
-        tool_result: dict[str, Any],
-    ) -> dict[str, Any]:
+        response: LLMResponse,
+        tool_result: ToolResult,
+    ) -> LLMResponse:
         """
-        Continue an existing conversation after a tool
-        has been executed.
-
-        Returns the raw provider response.
-        """
-        raise NotImplementedError
-
-    # ------------------------------------------------------------------
-    # Tool Parsing
-    # ------------------------------------------------------------------
-
-    @abstractmethod
-    def parse_tool_call(
-        self,
-        response: dict[str, Any],
-    ) -> ToolCall | None:
-        """
-        Extract a tool call from the provider response.
-
-        Returns:
-            ToolCall
-
-        or
-
-            None
+        Continue generation after a tool has executed.
         """
         raise NotImplementedError
 
@@ -106,12 +76,10 @@ class BaseAdapter(ABC):
     @abstractmethod
     def build_final_response(
         self,
-        *,
-        response: dict[str, Any],
-        tool_result: ToolResult | None = None,
+        response: LLMResponse,
     ) -> str:
         """
-        Convert the provider response into the final
+        Convert an LLMResponse into the final
         user-facing message.
         """
         raise NotImplementedError

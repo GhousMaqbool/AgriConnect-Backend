@@ -33,6 +33,10 @@ class ConversationRepository:
             user=user,
         )
 
+    # ---------------------------------------------------------
+    # Messages
+    # ---------------------------------------------------------
+
     def load_messages(
         self,
         *,
@@ -77,6 +81,70 @@ class ConversationRepository:
             tool_slug=tool_slug,
         )
 
+    # ---------------------------------------------------------
+    # Pending Confirmation
+    # ---------------------------------------------------------
+
+    def save_pending_confirmation(
+        self,
+        *,
+        conversation: Conversation,
+        tool_slug: str,
+        arguments: dict,
+    ) -> ConversationMessage:
+        """
+        Save a pending tool confirmation.
+        """
+
+        return self.save_message(
+            conversation=conversation,
+            role="tool",
+            content="Pending tool confirmation.",
+            payload={
+                "confirmation_required": True,
+                "tool_slug": tool_slug,
+                "arguments": arguments,
+            },
+            tool_slug=tool_slug,
+        )
+
+    def get_pending_confirmation(
+        self,
+        *,
+        conversation: Conversation,
+    ) -> ConversationMessage | None:
+        """
+        Return the latest pending confirmation.
+        """
+
+        return (
+            conversation.messages
+            .filter(
+                role="tool",
+                payload__confirmation_required=True,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+
+    def clear_pending_confirmation(
+        self,
+        *,
+        conversation: Conversation,
+    ) -> None:
+        """
+        Remove pending confirmation messages.
+        """
+
+        conversation.messages.filter(
+            role="tool",
+            payload__confirmation_required=True,
+        ).delete()
+
+    # ---------------------------------------------------------
+    # Conversation
+    # ---------------------------------------------------------
+
     def clear(
         self,
         *,
@@ -99,6 +167,7 @@ class ConversationRepository:
         """
 
         conversation.title = title
+
         conversation.save(
             update_fields=["title"],
         )

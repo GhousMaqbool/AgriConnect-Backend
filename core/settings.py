@@ -233,17 +233,17 @@ STORAGES = {
 }
 
 # =========================================================
-# OPENAI
+# GEMINI
 # =========================================================
 
-OPENAI_API_KEY = config(
-    "OPENAI_API_KEY",
+GEMINI_API_KEY = config(
+    "GEMINI_API_KEY",
     default="",
 )
 
-OPENAI_MODEL = config(
-    "OPENAI_MODEL",
-    default="gpt-5.5",
+GEMINI_MODEL = config(
+    "GEMINI_MODEL",
+    default="gemini-3.5-flash",
 )
 
 

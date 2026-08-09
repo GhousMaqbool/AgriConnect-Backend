@@ -10,8 +10,6 @@ from ai_agent.types.tool_result import ToolResult
 class BaseTool(ABC):
     """
     Base class for all AI tools.
-
-    Every AI tool in AgriConnect must inherit from this class.
     """
 
     metadata: ToolMetadata
@@ -23,7 +21,7 @@ class BaseTool(ABC):
             )
 
     # ------------------------------------------------------------------
-    # Metadata Properties
+    # Metadata
     # ------------------------------------------------------------------
 
     @property
@@ -67,31 +65,49 @@ class BaseTool(ABC):
         return self.metadata.enabled
 
     # ------------------------------------------------------------------
-    # Permission
+    # Permissions
     # ------------------------------------------------------------------
 
-    def can_execute(self, context: ToolContext) -> bool:
+    def can_execute(
+    self,
+    context: ToolContext,
+    ) -> bool:
         """
-        Check whether the current user can execute this tool.
+        Check whether the current user can execute the tool.
         """
 
         if not self.allowed_roles:
             return True
 
-        return getattr(context.user, "role", None) in self.allowed_roles
+        user = context.user
+
+        if user is None:
+            return False
+
+        role = getattr(
+            getattr(user, "profile", None),
+            "role",
+            None,
+        )
+
+        return role in self.allowed_roles
 
     # ------------------------------------------------------------------
     # Validation
     # ------------------------------------------------------------------
 
-    def validate(self, arguments: dict) -> None:
+    def validate(
+        self,
+        arguments: dict,
+    ) -> None:
         """
         Override in child tools if validation is required.
         """
+
         return
 
     # ------------------------------------------------------------------
-    # Execute
+    # Execution
     # ------------------------------------------------------------------
 
     @abstractmethod
@@ -103,25 +119,5 @@ class BaseTool(ABC):
     ) -> ToolResult:
         """
         Execute the tool.
-
-        Every child tool must implement this method.
         """
         raise NotImplementedError
-
-    # ------------------------------------------------------------------
-    # OpenAI Function Calling
-    # ------------------------------------------------------------------
-
-    def to_openai_schema(self) -> dict:
-        """
-        Convert this tool into an OpenAI Function Calling schema.
-        """
-
-        return {
-            "type": "function",
-            "function": {
-                "name": self.slug,
-                "description": self.description,
-                "parameters": self.parameters_schema,
-            },
-        }

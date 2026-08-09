@@ -1,17 +1,25 @@
 from __future__ import annotations
 
-from typing import Any
+import logging
 
 from ai_agent.adapters.base_adapter import BaseAdapter
 from ai_agent.executor import ToolExecutor
 from ai_agent.registry import ToolRegistry
+from ai_agent.repositories.conversation_repository import (
+    ConversationRepository,
+)
+from ai_agent.types.llm_response import LLMResponse
 from ai_agent.types.tool_context import ToolContext
+from ai_agent.types.tool_result import ToolResult
+
+
+logger = logging.getLogger(__name__)
 
 
 class LLMService:
     """
     Coordinates communication between the LLM,
-    Tool Registry and Tool Executor.
+    Tool Registry, Tool Executor and Conversation Repository.
     """
 
     def __init__(
@@ -20,83 +28,103 @@ class LLMService:
         adapter: BaseAdapter,
         registry: ToolRegistry,
         executor: ToolExecutor,
+        conversation_repository: ConversationRepository,
     ) -> None:
-        self.adapter = adapter
-        self.registry = registry
-        self.executor = executor
+        self._adapter = adapter
+        self._registry = registry
+        self._executor = executor
+        self._conversation_repository = conversation_repository
 
-    def chat(
+    # ---------------------------------------------------------
+    # Public API
+    # ---------------------------------------------------------
+
+    def generate(
         self,
         *,
         system_prompt: str,
-        messages: list[dict[str, Any]],
+        messages: list[dict],
         context: ToolContext,
     ) -> str:
         """
-        Main AI execution flow.
+        Execute one complete AI request.
+
+        Tool execution is handled automatically.
         """
 
-        # ----------------------------------------------------------
-        # Load relevant tools
-        # ----------------------------------------------------------
+        tools = self._registry.tools_for_context(
+            context,
+        )
 
-        tool_schemas = self.registry.schemas_for_context(context)
-
-        # ----------------------------------------------------------
-        # First LLM Request
-        # ----------------------------------------------------------
-
-        response = self.adapter.chat(
+        response = self._adapter.generate(
             system_prompt=system_prompt,
             messages=messages,
-            tools=tool_schemas,
+            tools=tools,
             context=context,
         )
 
-        # ----------------------------------------------------------
-        # Check if model requested a tool
-        # ----------------------------------------------------------
+        return self._handle_response(
+            response=response,
+            context=context,
+        )
 
-        tool_call = self.adapter.parse_tool_call(response)
+    # ---------------------------------------------------------
+    # Internal Helpers
+    # ---------------------------------------------------------
 
-        if tool_call is None:
-            return self.adapter.build_final_response(
-                response=response,
+    def _handle_response(
+        self,
+        *,
+        response: LLMResponse,
+        context: ToolContext,
+    ) -> str:
+        """
+        Handle an LLM response and execute tools when required.
+        """
+
+        if response.tool_call is None:
+            return self._adapter.build_final_response(
+                response,
             )
 
-        # ----------------------------------------------------------
-        # Execute Tool
-        # ----------------------------------------------------------
+        tool_result = self._execute_tool(
+            response=response,
+            context=context,
+        )
 
-        tool_result = self.executor.execute(
+        final_response = self._adapter.continue_generation(
+            response=response,
+            tool_result=tool_result,
+        )
+
+        return self._adapter.build_final_response(
+            final_response,
+        )
+
+    def _execute_tool(
+        self,
+        *,
+        response: LLMResponse,
+        context: ToolContext,
+    ) -> ToolResult:
+        """
+        Execute the requested tool.
+        """
+
+        tool_call = response.tool_call
+
+        if tool_call is None:
+            raise RuntimeError(
+                "ToolCall is missing."
+            )
+
+        logger.info(
+            "Executing tool '%s'.",
+            tool_call.tool_slug,
+        )
+
+        return self._executor.execute(
             tool_slug=tool_call.tool_slug,
             arguments=tool_call.arguments,
             context=context,
-        )
-
-        # ----------------------------------------------------------
-        # Continue Conversation
-        # ----------------------------------------------------------
-
-        final_response = self.adapter.continue_chat(
-            previous_response_id=response["id"],
-            tool_result={
-                "call_id": tool_call.call_id,
-                "output": {
-                    "success": tool_result.success,
-                    "message": tool_result.message,
-                    "data": tool_result.data,
-                    "errors": tool_result.errors,
-                    "metadata": tool_result.metadata,
-                },
-            },
-        )
-
-        # ----------------------------------------------------------
-        # Return Final Response
-        # ----------------------------------------------------------
-
-        return self.adapter.build_final_response(
-            response=final_response,
-            tool_result=tool_result,
         )

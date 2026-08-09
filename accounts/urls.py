@@ -1,4 +1,5 @@
 from django.urls import path
+from django.urls import include, path   
 
 from .views import (
     RegisterView,
@@ -28,7 +29,6 @@ urlpatterns = [
         ForgotPasswordView.as_view(),
         name='forgot-password'
     ),
-
     path(
         'verify-reset-otp/',
         VerifyResetOTPView.as_view(),
