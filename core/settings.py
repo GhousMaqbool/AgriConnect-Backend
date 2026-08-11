@@ -17,7 +17,12 @@ SECRET_KEY = config(
     "SECRET_KEY",
     default=os.environ.get("SECRET_KEY", "local-secret-key"),
 )
-DEBUG = config("DEBUG", default=False, cast=bool)
+
+DEBUG = config(
+    "DEBUG",
+    default=False,
+    cast=bool,
+)
 
 ENABLE_MARKET_INTELLIGENCE = config(
     "ENABLE_MARKET_INTELLIGENCE",
@@ -35,7 +40,8 @@ OPENWEATHER_API_KEY = config(
     default="",
 )
 
-# Only this email may use the application admin role and admin APIs.
+# Only this email may use the application admin role
+# and admin APIs.
 PRIMARY_ADMIN_EMAIL = config(
     "PRIMARY_ADMIN_EMAIL",
     default="",
@@ -129,14 +135,25 @@ WSGI_APPLICATION = "core.wsgi.application"
 # DATABASE
 # =========================================================
 
-if os.environ.get("DATABASE_URL"):
+# Read DATABASE_URL from .env locally or from
+# Render Environment Variables in production.
+DATABASE_URL = config(
+    "DATABASE_URL",
+    default="",
+).strip()
+
+
+if DATABASE_URL:
     DATABASES = {
-        "default": dj_database_url.config(
+        "default": dj_database_url.parse(
+            DATABASE_URL,
             conn_max_age=600,
             ssl_require=True,
         )
     }
 else:
+    # Fallback for environments where DATABASE_URL
+    # is not configured.
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -186,8 +203,11 @@ AUTH_PASSWORD_VALIDATORS = [
 # =========================================================
 
 LANGUAGE_CODE = "en-us"
+
 TIME_ZONE = "UTC"
+
 USE_I18N = True
+
 USE_TZ = True
 
 
@@ -214,8 +234,11 @@ CLOUDINARY_STORAGE = {
 # =========================================================
 
 STATIC_URL = "/static/"
+
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
 MEDIA_URL = "/media/"
+
 
 STORAGES = {
     "default": {
@@ -276,7 +299,8 @@ REST_FRAMEWORK = {
 # =========================================================
 
 SIMPLE_JWT = {
-    # Testing configuration. Reduce this lifetime before final production.
+    # Testing configuration.
+    # Reduce this lifetime before final production.
     "ACCESS_TOKEN_LIFETIME": timedelta(days=1),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=30),
     "ROTATE_REFRESH_TOKENS": False,
@@ -305,18 +329,22 @@ CACHES = {
 # =========================================================
 
 # No email password or API key should ever be hardcoded here.
+
 BREVO_API_KEY = config(
     "BREVO_API_KEY",
     default="",
 )
+
 DEFAULT_FROM_NAME = config(
     "DEFAULT_FROM_NAME",
     default="AgriConnect",
 )
+
 DEFAULT_FROM_EMAIL = config(
     "DEFAULT_FROM_EMAIL",
     default="",
 )
+
 EMAIL_TIMEOUT = config(
     "EMAIL_TIMEOUT",
     default=10,
