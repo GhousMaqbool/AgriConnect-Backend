@@ -145,4 +145,10 @@ class ListCropTool(BaseTool):
                 },
                 "crops": crops,
             },
+            metadata={
+                "action": {
+                    "type": "navigate",
+                    "target": "my_crops",
+                },
+            },
         )

@@ -8,6 +8,7 @@ from ai_agent.registry import ToolRegistry
 from ai_agent.repositories.conversation_repository import (
     ConversationRepository,
 )
+from ai_agent.types.ai_generation_result import AIGenerationResult
 from ai_agent.types.llm_response import LLMResponse
 from ai_agent.types.tool_context import ToolContext
 from ai_agent.types.tool_result import ToolResult
@@ -45,7 +46,7 @@ class LLMService:
         system_prompt: str,
         messages: list[dict],
         context: ToolContext,
-    ) -> str:
+    ) -> AIGenerationResult:
         """
         Execute one complete AI request.
 
@@ -77,14 +78,16 @@ class LLMService:
         *,
         response: LLMResponse,
         context: ToolContext,
-    ) -> str:
+    ) -> AIGenerationResult:
         """
         Handle an LLM response and execute tools when required.
         """
 
         if response.tool_call is None:
-            return self._adapter.build_final_response(
-                response,
+            return AIGenerationResult(
+                message=self._adapter.build_final_response(
+                    response,
+                ),
             )
 
         tool_result = self._execute_tool(
@@ -97,8 +100,13 @@ class LLMService:
             tool_result=tool_result,
         )
 
-        return self._adapter.build_final_response(
-            final_response,
+        action = tool_result.metadata.get("action")
+
+        return AIGenerationResult(
+            message=self._adapter.build_final_response(
+                final_response,
+            ),
+            action=action,
         )
 
     def _execute_tool(

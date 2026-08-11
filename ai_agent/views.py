@@ -133,7 +133,7 @@ class AIChatView(APIView):
             # Generate AI response
             # -----------------------------------------------------
 
-            response = container.llm_service.generate(
+            ai_result = container.llm_service.generate(
                 system_prompt=prompt_bundle.system_prompt,
                 messages=[
                     {
@@ -144,6 +144,7 @@ class AIChatView(APIView):
                 ],
                 context=context,
             )
+            response = ai_result.message
 
             # -----------------------------------------------------
             # Save assistant response
@@ -166,6 +167,7 @@ class AIChatView(APIView):
                     "conversation_id": str(
                         conversation.id,
                     ),
+                    "action": ai_result.action,
                 },
                 status=status.HTTP_200_OK,
             )

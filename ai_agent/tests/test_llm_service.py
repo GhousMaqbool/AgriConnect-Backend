@@ -13,6 +13,7 @@ from ai_agent.repositories.conversation_repository import (
 )
 from ai_agent.services.llm_service import LLMService
 from ai_agent.tools.crop.list_crop import ListCropTool
+from ai_agent.types.ai_generation_result import AIGenerationResult
 from ai_agent.types.tool_context import ToolContext
 
 
@@ -108,13 +109,28 @@ Never invent crop data.
 
         self.assertIsInstance(
             response,
+            AIGenerationResult,
+        )
+
+        self.assertIsInstance(
+            response.message,
             str,
         )
 
         self.assertGreater(
-            len(response),
+            len(response.message),
             0,
         )
 
+        self.assertEqual(
+            response.action,
+            {
+                "type": "navigate",
+                "target": "my_crops",
+            },
+        )
+
         print("\nAssistant Response:\n")
-        print(response)
+        print(response.message)
+        print("\nAssistant Action:\n")
+        print(response.action)
