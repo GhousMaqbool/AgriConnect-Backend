@@ -33,7 +33,8 @@ urlpatterns = [
         "api/weather/",
         include("weather.urls"),
     ),
-    
+
+    # AI APIs
     path(
         "api/ai/",
         include("ai_agent.urls"),
@@ -43,6 +44,12 @@ urlpatterns = [
     path(
         "api/admin/",
         include("admin_api.urls"),
+    ),
+
+    # Customer Support APIs
+    path(
+        "api/support/",
+        include("support.urls"),
     ),
 ]
 

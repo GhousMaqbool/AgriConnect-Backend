@@ -14,6 +14,8 @@ from rest_framework.views import APIView
 from chat.models import Conversation
 from crops.models import Crop
 from inquiries.models import Inquiry
+from support.models import SupportTicket
+from support.serializers import SupportTicketSerializer
 
 from .filters import (
     date_range,
@@ -73,6 +75,13 @@ def inquiry_queryset():
     return Inquiry.objects.select_related(
         "crop", "buyer", "buyer__profile", "farmer", "farmer__profile", "conversation"
     ).annotate(message_count=Count("conversation__messages", distinct=True))
+
+
+def support_ticket_queryset():
+    return SupportTicket.objects.select_related(
+        "user",
+        "user__profile",
+    )
 
 
 def paginate(request, queryset, serializer_class):
@@ -321,6 +330,118 @@ class InquiryDetailView(AdminAPIView):
     def get(self, request, inquiry_id):
         inquiry = get_object_or_404(inquiry_queryset(), pk=inquiry_id)
         return Response(AdminInquirySerializer(inquiry).data)
+
+
+class SupportTicketListView(AdminAPIView):
+    def get(self, request):
+        queryset = support_ticket_queryset()
+        params = request.query_params
+
+        search = params.get("search")
+        if search:
+            queryset = queryset.filter(
+                Q(message__icontains=search)
+                | Q(user__username__icontains=search)
+                | Q(user__email__icontains=search)
+                | Q(user__first_name__icontains=search)
+                | Q(user__last_name__icontains=search)
+            )
+
+        ticket_status = parse_choice(
+            params.get("status"),
+            "status",
+            {
+                SupportTicket.Status.PENDING,
+                SupportTicket.Status.IN_PROGRESS,
+                SupportTicket.Status.RESOLVED,
+            },
+        )
+
+        if ticket_status:
+            queryset = queryset.filter(status=ticket_status)
+
+        ordering = parse_ordering(
+            params.get("ordering"),
+            {"created_at", "updated_at", "resolved_at"},
+            "-created_at",
+        )
+
+        return paginate(
+            request,
+            queryset.order_by(ordering, "id"),
+            SupportTicketSerializer,
+        )
+
+
+class SupportTicketDetailView(AdminAPIView):
+    def get(self, request, ticket_id):
+        ticket = get_object_or_404(
+            support_ticket_queryset(),
+            pk=ticket_id,
+        )
+
+        return Response(
+            SupportTicketSerializer(
+                ticket,
+                context={"request": request},
+            ).data
+        )
+
+    def patch(self, request, ticket_id):
+        new_status = request.data.get("status")
+
+        allowed_statuses = {
+            SupportTicket.Status.PENDING,
+            SupportTicket.Status.IN_PROGRESS,
+            SupportTicket.Status.RESOLVED,
+        }
+
+        if new_status not in allowed_statuses:
+            return Response(
+                {
+                    "detail": (
+                        "Invalid status. Allowed values are: "
+                        "pending, in_progress, resolved."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            ticket = get_object_or_404(
+                SupportTicket.objects.select_for_update(),
+                pk=ticket_id,
+            )
+
+            ticket.status = new_status
+
+            if new_status == SupportTicket.Status.RESOLVED:
+                from django.utils import timezone
+
+                if ticket.resolved_at is None:
+                    ticket.resolved_at = timezone.now()
+            else:
+                ticket.resolved_at = None
+
+            ticket.save(
+                update_fields=[
+                    "status",
+                    "resolved_at",
+                    "updated_at",
+                ]
+            )
+
+        ticket = get_object_or_404(
+            support_ticket_queryset(),
+            pk=ticket_id,
+        )
+
+        return Response(
+            SupportTicketSerializer(
+                ticket,
+                context={"request": request},
+            ).data
+        )
 
 
 def _distribution(model, field, choices, label_key="label"):

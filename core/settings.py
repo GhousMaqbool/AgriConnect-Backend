@@ -350,3 +350,36 @@ EMAIL_TIMEOUT = config(
     default=10,
     cast=int,
 )
+
+
+# =========================================================
+# APPLICATIONS
+# =========================================================
+
+INSTALLED_APPS = [
+    "corsheaders",
+    "rest_framework",
+    "rest_framework_simplejwt",
+
+    # Local applications
+    "accounts",
+    "crops",
+    "inquiries",
+    "notifications_app",
+    "chat",
+    "weather",
+    "admin_api",
+    "ai_agent",
+    "support",
+
+    # Django applications
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+]
+
+if ENABLE_MARKET_INTELLIGENCE:
+    INSTALLED_APPS.append("market_intelligence")
