@@ -27,11 +27,20 @@ class AIChatView(APIView):
         message = request.data.get("message")
         conversation_id = request.data.get("conversation_id")
         current_screen = request.data.get("current_screen")
+        language = request.data.get(
+            "language",
+            "en",
+        )
+
+        # ---------------------------------------------------------
+        # Validate language
+        # ---------------------------------------------------------
+        if language not in ("en", "ur"):
+            language = "en"
 
         # ---------------------------------------------------------
         # Validate message
         # ---------------------------------------------------------
-
         if not isinstance(message, str) or not message.strip():
             return Response(
                 {
@@ -108,6 +117,7 @@ class AIChatView(APIView):
                 user=user,
                 conversation_id=str(conversation.id),
                 current_screen=current_screen,
+                language=language,
             )
 
             # -----------------------------------------------------

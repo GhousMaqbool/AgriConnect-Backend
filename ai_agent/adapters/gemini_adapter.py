@@ -144,7 +144,7 @@ class GeminiAdapter(BaseAdapter):
             tools=gemini_tools,
             tool_config=types.ToolConfig(
                 function_calling_config=types.FunctionCallingConfig(
-                    mode="ANY",
+                    mode="AUTO",
                 ),
             ),
         )

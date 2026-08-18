@@ -64,6 +64,8 @@ class PromptService:
         return f"""
 Current Screen: {context.current_screen}
 
+Current Language: {context.language}
+
 Conversation ID: {context.conversation_id}
 
 Request ID: {context.request_id}

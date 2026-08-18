@@ -142,6 +142,77 @@ class ConversationRepository:
         ).delete()
 
     # ---------------------------------------------------------
+    # Crop Draft
+    # ---------------------------------------------------------
+
+    def save_crop_draft(
+        self,
+        *,
+        conversation: Conversation,
+        arguments: dict,
+    ) -> ConversationMessage:
+        """
+        Save the current incomplete crop creation draft.
+        """
+
+        conversation.messages.filter(
+            role="tool",
+            payload__crop_draft=True,
+        ).delete()
+
+        return self.save_message(
+            conversation=conversation,
+            role="tool",
+            content="Crop creation draft.",
+            payload={
+                "crop_draft": True,
+                "arguments": arguments,
+            },
+            tool_slug="crop.create",
+        )
+
+    def get_crop_draft(
+        self,
+        *,
+        conversation: Conversation,
+    ) -> dict | None:
+        """
+        Return the latest crop creation draft.
+        """
+
+        message = (
+            conversation.messages
+            .filter(
+                role="tool",
+                payload__crop_draft=True,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+
+        if message is None:
+            return None
+
+        return message.payload.get(
+            "arguments",
+            {},
+        )
+
+    def clear_crop_draft(
+        self,
+        *,
+        conversation: Conversation,
+    ) -> None:
+        """
+        Remove the current crop creation draft.
+        """
+
+        conversation.messages.filter(
+            role="tool",
+            payload__crop_draft=True,
+        ).delete()
+
+    # ---------------------------------------------------------
     # Conversation
     # ---------------------------------------------------------
 
