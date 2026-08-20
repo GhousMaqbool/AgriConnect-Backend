@@ -22,5 +22,5 @@ class ToolContext:
 
     request_id: str | None = None
 
-    request = None
-    timestamp = None
+    request: Any = None
+    timestamp: Any = None

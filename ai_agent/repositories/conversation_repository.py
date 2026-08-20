@@ -96,6 +96,11 @@ class ConversationRepository:
         Save a pending tool confirmation.
         """
 
+        # Only one confirmation should be pending.
+        self.clear_pending_confirmation(
+            conversation=conversation,
+        )
+
         return self.save_message(
             conversation=conversation,
             role="tool",
@@ -211,6 +216,27 @@ class ConversationRepository:
             role="tool",
             payload__crop_draft=True,
         ).delete()
+
+    def clear_crop_creation_state(
+        self,
+        *,
+        conversation: Conversation,
+    ) -> None:
+        """
+        Clear the complete crop creation state.
+
+        Used when the farmer:
+        - cancels crop creation
+        - successfully creates the crop
+        """
+
+        self.clear_crop_draft(
+            conversation=conversation,
+        )
+
+        self.clear_pending_confirmation(
+            conversation=conversation,
+        )
 
     # ---------------------------------------------------------
     # Conversation

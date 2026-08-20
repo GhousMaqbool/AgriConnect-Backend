@@ -19,9 +19,14 @@ class CreateCropTool(BaseTool):
         name="Create Crop",
         slug="crop.create",
         description=(
-            "Create a new crop listing for the current farmer. "
-            "Use this tool when the farmer wants to add or list "
-            "a new crop on AgriConnect."
+            "Create a NEW crop listing for the current farmer. "
+            "Use this tool when the farmer wants to add, create, "
+            "sell, or put a new crop up for sale on AgriConnect. "
+            "Do NOT use this tool when the farmer only wants to "
+            "view, show, display, browse, or check existing crops. "
+            "When creating a crop, all required information must be "
+            "collected before execution and the farmer must explicitly "
+            "confirm the final crop details before this tool is executed."
         ),
         category="crop",
         allowed_roles=("farmer",),
