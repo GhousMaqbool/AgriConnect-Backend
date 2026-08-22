@@ -90,6 +90,7 @@ class InquiryViewSet(viewsets.ModelViewSet):
 
             Notification.objects.create(
                 user=crop.farmer,
+                notification_type='inquiry',
                 title="New Inquiry Received",
                 message=(
                     f"{buyer_name} sent an inquiry "
@@ -133,7 +134,6 @@ class InquiryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # Circular import avoid karne ke liye local import.
         from chat.models import Conversation
 
         with transaction.atomic():
@@ -159,6 +159,7 @@ class InquiryViewSet(viewsets.ModelViewSet):
 
             Notification.objects.create(
                 user=inquiry.buyer,
+                notification_type='inquiry',
                 title="Inquiry Accepted",
                 message=(
                     f"{farmer_name} accepted your inquiry "
@@ -219,6 +220,7 @@ class InquiryViewSet(viewsets.ModelViewSet):
 
             Notification.objects.create(
                 user=inquiry.buyer,
+                notification_type='inquiry',
                 title="Inquiry Rejected",
                 message=(
                     f"{farmer_name} rejected your inquiry "

@@ -3,10 +3,22 @@ from django.contrib.auth.models import User
 
 
 class Notification(models.Model):
+    NOTIFICATION_TYPES = (
+        ('inquiry', 'Inquiry'),
+        ('chat', 'Chat'),
+        ('system', 'System'),
+    )
+
     user = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
         related_name='notifications'
+    )
+
+    notification_type = models.CharField(
+        max_length=20,
+        choices=NOTIFICATION_TYPES,
+        default='system'
     )
 
     title = models.CharField(max_length=200)

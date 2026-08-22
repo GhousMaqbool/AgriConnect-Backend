@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Q
 
 from rest_framework import status, viewsets
@@ -52,13 +53,6 @@ class ConversationViewSet(viewsets.ModelViewSet):
         )
 
     def create(self, request, *args, **kwargs):
-        """
-        Backward compatibility ke liye endpoint available hai.
-
-        Normally conversation inquiry accept hote hi automatically
-        create ho jayegi. Agar purani accepted inquiry ki conversation
-        missing ho to ye endpoint usay create kar sakta hai.
-        """
         inquiry_id = request.data.get('inquiry')
 
         if not inquiry_id:
@@ -145,7 +139,6 @@ class ConversationViewSet(viewsets.ModelViewSet):
             )
 
         if request.method == 'GET':
-            # Doosre participant ke unread messages ko read mark karo.
             conversation.messages.filter(
                 is_read=False
             ).exclude(
@@ -196,25 +189,27 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        message = Message.objects.create(
-            conversation=conversation,
-            sender=request.user,
-            text=text
-        )
+        with transaction.atomic():
+            message = Message.objects.create(
+                conversation=conversation,
+                sender=request.user,
+                text=text
+            )
 
-        receiver = (
-            conversation.farmer
-            if request.user == conversation.buyer
-            else conversation.buyer
-        )
+            receiver = (
+                conversation.farmer
+                if request.user == conversation.buyer
+                else conversation.buyer
+            )
 
-        sender_name = get_user_display_name(request.user)
+            sender_name = get_user_display_name(request.user)
 
-        Notification.objects.create(
-            user=receiver,
-            title="New Chat Message",
-            message=f"{sender_name} sent you a message."
-        )
+            Notification.objects.create(
+                user=receiver,
+                notification_type='chat',
+                title="New Chat Message",
+                message=f"{sender_name} sent you a message."
+            )
 
         serializer = MessageSerializer(
             message,

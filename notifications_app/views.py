@@ -21,12 +21,31 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
         notification = self.get_object()
 
         notification.is_read = True
-        notification.save()
+        notification.save(update_fields=['is_read'])
 
         return Response(
             {
                 "message": "Notification marked as read",
                 "data": NotificationSerializer(notification).data
+            },
+            status=status.HTTP_200_OK
+        )
+
+    @action(
+        detail=False,
+        methods=['patch'],
+        url_path='mark-all-read'
+    )
+    def mark_all_read(self, request):
+        updated_count = Notification.objects.filter(
+            user=request.user,
+            is_read=False
+        ).update(is_read=True)
+
+        return Response(
+            {
+                "message": "All notifications marked as read.",
+                "updated_count": updated_count,
             },
             status=status.HTTP_200_OK
         )
