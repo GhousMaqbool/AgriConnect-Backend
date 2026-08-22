@@ -96,11 +96,6 @@ class ConversationRepository:
         Save a pending tool confirmation.
         """
 
-        # Only one confirmation should be pending.
-        self.clear_pending_confirmation(
-            conversation=conversation,
-        )
-
         return self.save_message(
             conversation=conversation,
             role="tool",
@@ -145,98 +140,6 @@ class ConversationRepository:
             role="tool",
             payload__confirmation_required=True,
         ).delete()
-
-    # ---------------------------------------------------------
-    # Crop Draft
-    # ---------------------------------------------------------
-
-    def save_crop_draft(
-        self,
-        *,
-        conversation: Conversation,
-        arguments: dict,
-    ) -> ConversationMessage:
-        """
-        Save the current incomplete crop creation draft.
-        """
-
-        conversation.messages.filter(
-            role="tool",
-            payload__crop_draft=True,
-        ).delete()
-
-        return self.save_message(
-            conversation=conversation,
-            role="tool",
-            content="Crop creation draft.",
-            payload={
-                "crop_draft": True,
-                "arguments": arguments,
-            },
-            tool_slug="crop.create",
-        )
-
-    def get_crop_draft(
-        self,
-        *,
-        conversation: Conversation,
-    ) -> dict | None:
-        """
-        Return the latest crop creation draft.
-        """
-
-        message = (
-            conversation.messages
-            .filter(
-                role="tool",
-                payload__crop_draft=True,
-            )
-            .order_by("-created_at")
-            .first()
-        )
-
-        if message is None:
-            return None
-
-        return message.payload.get(
-            "arguments",
-            {},
-        )
-
-    def clear_crop_draft(
-        self,
-        *,
-        conversation: Conversation,
-    ) -> None:
-        """
-        Remove the current crop creation draft.
-        """
-
-        conversation.messages.filter(
-            role="tool",
-            payload__crop_draft=True,
-        ).delete()
-
-    def clear_crop_creation_state(
-        self,
-        *,
-        conversation: Conversation,
-    ) -> None:
-        """
-        Clear the complete crop creation state.
-
-        Used when the farmer:
-        - cancels crop creation
-        - successfully creates the crop
-        """
-
-        self.clear_crop_draft(
-            conversation=conversation,
-        )
-
-        self.clear_pending_confirmation(
-            conversation=conversation,
-        )
 
     # ---------------------------------------------------------
     # Conversation

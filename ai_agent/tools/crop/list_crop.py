@@ -17,12 +17,7 @@ class ListCropTool(BaseTool):
         name="List Crops",
         slug="crop.list",
         description=(
-            "View and list crop listings that already exist "
-            "for the current farmer. "
-            "Use this tool ONLY when the farmer wants to see, "
-            "view, display, browse, or check their existing crops. "
-            "Do NOT use this tool when the farmer wants to add, "
-            "create, sell, or list a new crop for sale."
+            "List the current farmer's crop listings."
         ),
         category="crop",
         allowed_roles=("farmer",),
@@ -149,11 +144,5 @@ class ListCropTool(BaseTool):
                     "limit": limit,
                 },
                 "crops": crops,
-            },
-            metadata={
-                "action": {
-                    "type": "navigate",
-                    "target": "my_crops",
-                },
             },
         )
