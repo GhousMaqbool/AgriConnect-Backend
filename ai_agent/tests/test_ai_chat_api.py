@@ -11,6 +11,7 @@ from ai_agent.models import Conversation, ConversationMessage
 from ai_agent.repositories.conversation_repository import (
     ConversationRepository,
 )
+from ai_agent.types.ai_generation_result import AIGenerationResult
 
 
 class AIChatAPITest(TestCase):
@@ -53,7 +54,13 @@ class AIChatAPITest(TestCase):
         )
 
         mock_container.return_value.llm_service.generate.return_value = (
-            "You don't have any crops listed at the moment."
+            AIGenerationResult(
+                message="You don't have any crops listed at the moment.",
+                action={
+                    "type": "navigate",
+                    "target": "my_crops",
+                },
+            )
         )
 
         response = self.client.post(
@@ -79,6 +86,14 @@ class AIChatAPITest(TestCase):
         self.assertEqual(
             body["message"],
             "You don't have any crops listed at the moment.",
+        )
+
+        self.assertEqual(
+            body["action"],
+            {
+                "type": "navigate",
+                "target": "my_crops",
+            },
         )
 
         self.assertIsNotNone(
@@ -139,7 +154,10 @@ class AIChatAPITest(TestCase):
         )
 
         mock_container.return_value.llm_service.generate.return_value = (
-            "Here are your crops."
+            AIGenerationResult(
+                message="Here are your crops.",
+                action=None,
+            )
         )
 
         conversation = Conversation.objects.create(
@@ -185,6 +203,10 @@ class AIChatAPITest(TestCase):
         self.assertEqual(
             body["conversation_id"],
             str(conversation.id),
+        )
+
+        self.assertIsNone(
+            body["action"],
         )
 
         messages = ConversationMessage.objects.filter(

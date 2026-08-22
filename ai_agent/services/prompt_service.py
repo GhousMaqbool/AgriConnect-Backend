@@ -52,17 +52,16 @@ class PromptService:
     # Runtime Prompt
     # ------------------------------------------------------------------
 
-    def build_runtime_prompt(
-        self,
-        *,
-        context: ToolContext,
-    ) -> str:
+    @staticmethod
+    def build_runtime_prompt(context: ToolContext) -> str:
         """
         Build runtime prompt.
         """
 
         return f"""
 Current Screen: {context.current_screen}
+
+Current Language: {context.language}
 
 Conversation ID: {context.conversation_id}
 

@@ -8,6 +8,7 @@ class ToolContext:
 
     conversation_id: str | None = None
     current_screen: str | None = None
+    language: str = "en"
 
     selected_entities: dict[str, Any] | None = None
 
@@ -21,5 +22,5 @@ class ToolContext:
 
     request_id: str | None = None
 
-    request = None
-    timestamp = None
+    request: Any = None
+    timestamp: Any = None

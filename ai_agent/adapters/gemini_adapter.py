@@ -313,10 +313,6 @@ class GeminiAdapter(BaseAdapter):
             },
         )
 
-    # ==========================================================
-    # Final Response
-    # ==========================================================
-
     def build_final_response(
         self,
         response: LLMResponse,
