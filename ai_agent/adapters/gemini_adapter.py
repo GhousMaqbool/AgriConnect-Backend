@@ -155,6 +155,13 @@ class GeminiAdapter(BaseAdapter):
             config=config,
         )
 
+        logger.warning("========== GEMINI RAW RESPONSE ==========")
+        logger.warning("RESPONSE: %r", response)
+        logger.warning("RESPONSE TEXT: %r", getattr(response, "text", None))
+        logger.warning("CANDIDATES: %r", getattr(response, "candidates", None))
+        logger.warning("PROMPT FEEDBACK: %r", getattr(response, "prompt_feedback", None))
+        logger.warning("==========================================")
+
         tool_call = self._extract_tool_call(response)
 
         text = ""
@@ -279,6 +286,13 @@ class GeminiAdapter(BaseAdapter):
             contents=updated_contents,
             config=config,
         )
+
+        logger.warning("========== GEMINI RAW FINAL RESPONSE ==========")
+        logger.warning("RESPONSE: %r", final_response)
+        logger.warning("RESPONSE TEXT: %r", getattr(final_response, "text", None))
+        logger.warning("CANDIDATES: %r", getattr(final_response, "candidates", None))
+        logger.warning("PROMPT FEEDBACK: %r", getattr(final_response, "prompt_feedback", None))
+        logger.warning("===============================================")
 
         text = ""
         try:
