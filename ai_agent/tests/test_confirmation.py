@@ -11,6 +11,8 @@ from ai_agent.repositories.conversation_repository import (
 )
 from ai_agent.services.llm_service import LLMService
 from ai_agent.tools.crop.create_crop import CreateCropTool
+from ai_agent.types.llm_response import LLMResponse
+from ai_agent.types.tool_call import ToolCall
 from ai_agent.types.tool_context import ToolContext
 from crops.models import Crop
 
@@ -153,6 +155,61 @@ class CropConfirmationTest(TestCase):
         self.assertEqual(
             crop.farmer,
             self.user,
+        )
+
+    def test_crop_create_replaces_stale_confirmation(self) -> None:
+        """
+        A crop-create request must return a fresh confirmation instead
+        of falling through when a prior confirmation is still pending.
+        """
+
+        self.repository.save_pending_confirmation(
+            conversation=self.conversation,
+            tool_slug="crop.create",
+            arguments={
+                "name": "Wheat",
+                "category": "grains",
+                "quantity": 100,
+                "unit": "kg",
+                "price_per_unit": 50,
+                "farm_location": "Lahore",
+            },
+        )
+
+        result = self.service._handle_crop_create(
+            response=LLMResponse(
+                tool_call=ToolCall(
+                    call_id="call-1",
+                    tool_slug="crop.create",
+                    arguments={
+                        "name": "Mangoes",
+                        "category": "fruits",
+                        "quantity": 500,
+                        "unit": "kg",
+                        "price_per_unit": 300,
+                        "farm_location": "Sahiwal",
+                    },
+                ),
+            ),
+            context=self.context,
+        )
+
+        self.assertNotEqual(
+            result.message,
+            "I could not prepare the crop listing for confirmation.",
+        )
+
+        self.assertIn(
+            "Should I create this listing?",
+            result.message,
+        )
+
+        self.assertEqual(
+            result.action,
+            {
+                "type": "navigate",
+                "target": "add_crop",
+            },
         )
 
     # ---------------------------------------------------------

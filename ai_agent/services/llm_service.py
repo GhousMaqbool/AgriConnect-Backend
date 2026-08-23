@@ -186,6 +186,9 @@ class LLMService:
         return self._handle_response(
             response=response,
             context=context,
+            is_crop_creation_request=self._is_crop_creation_request(
+                messages,
+            ),
         )
 
     # =========================================================
@@ -197,6 +200,7 @@ class LLMService:
         *,
         response: LLMResponse,
         context: ToolContext,
+        is_crop_creation_request: bool = False,
     ) -> AIGenerationResult:
 
         # -----------------------------------------------------
@@ -241,7 +245,42 @@ class LLMService:
         return self._build_tool_response(
             response=response,
             tool_result=tool_result,
+            action_override=(
+                {
+                    "type": "navigate",
+                    "target": "add_crop",
+                }
+                if (
+                    tool_call.tool_slug == "crop.list"
+                    and is_crop_creation_request
+                )
+                else None
+            ),
         )
+
+    @staticmethod
+    def _is_crop_creation_request(
+        messages: list[dict],
+    ) -> bool:
+        for message in reversed(messages):
+            if message.get("role") != "user":
+                continue
+
+            content = str(message.get("content", "")).lower()
+
+            return any(
+                phrase in content
+                for phrase in (
+                    "want to list",
+                    "want to add",
+                    "want to sell",
+                    "create a crop",
+                    "create crop",
+                    "for sale",
+                )
+            )
+
+        return False
 
     # =========================================================
     # Crop Creation
@@ -459,6 +498,12 @@ class LLMService:
             )
         )
 
+        if pending is not None:
+            self._conversation_repository.clear_pending_confirmation(
+                conversation=conversation,
+            )
+            pending = None
+
         if pending is None:
 
             confirmation_result = self._executor.execute(
@@ -562,6 +607,7 @@ class LLMService:
         *,
         response: LLMResponse,
         tool_result: ToolResult,
+        action_override: dict | None = None,
     ) -> AIGenerationResult:
 
         final_response = (
@@ -571,9 +617,7 @@ class LLMService:
             )
         )
 
-        action = tool_result.metadata.get(
-            "action",
-        )
+        action = action_override or tool_result.metadata.get("action")
 
         return AIGenerationResult(
             message=self._adapter.build_final_response(
