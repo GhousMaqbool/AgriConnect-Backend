@@ -510,6 +510,21 @@ class LLMService:
                 confirmed=False,
             )
 
+            logger.info(
+                "CROP CONFIRMATION RESULT: success=%s message=%s metadata=%s",
+                confirmation_result.success,
+                confirmation_result.message,
+                confirmation_result.metadata,
+            )
+
+            logger.info(
+                "CROP CONFIRMATION REQUIRED: %s",
+                confirmation_result.metadata.get(
+                    "confirmation_required",
+                    False,
+                ),
+            )
+
             if confirmation_result.metadata.get(
                 "confirmation_required",
                 False,
