@@ -28,8 +28,8 @@ class LLMService:
         "category",
         "quantity",
         "unit",
-        "price_per_unit",
         "farm_location",
+        "price_per_unit",
     )
 
     def __init__(
