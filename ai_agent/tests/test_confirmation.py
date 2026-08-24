@@ -380,3 +380,158 @@ class CropConfirmationTest(TestCase):
         self.assertIsNone(
             pending,
         )
+
+    def test_multi_turn_crop_create_flow(self) -> None:
+        """
+        Regression test reproducing the multi-turn crop creation flow:
+        1. create crop (initial details / draft)
+        2. quantity (provide quantity & unit)
+        3. location (provide farm location)
+        4. confirmation preparation (fresh confirmation prepared with add_crop action)
+        5. confirmation (user confirms)
+        6. crop creation (crop created in database)
+        """
+
+        # 1. Create crop (initial draft with name, category, price)
+        step1_result = self.service._handle_crop_create(
+            response=LLMResponse(
+                tool_call=ToolCall(
+                    call_id="call-step-1",
+                    tool_slug="crop.create",
+                    arguments={
+                        "name": "Wheat",
+                        "category": "grains",
+                        "price_per_unit": 5000,
+                    },
+                ),
+            ),
+            context=self.context,
+        )
+
+        self.assertEqual(
+            step1_result.message,
+            "How much quantity do you have?",
+        )
+        self.assertEqual(
+            step1_result.action,
+            {
+                "type": "navigate",
+                "target": "add_crop",
+            },
+        )
+        self.assertEqual(Crop.objects.count(), 0)
+
+        # 2. Quantity (user provides 12 ton)
+        step2_result = self.service._handle_crop_create(
+            response=LLMResponse(
+                tool_call=ToolCall(
+                    call_id="call-step-2",
+                    tool_slug="crop.create",
+                    arguments={
+                        "quantity": 12,
+                        "unit": "ton",
+                    },
+                ),
+            ),
+            context=self.context,
+        )
+
+        self.assertEqual(
+            step2_result.message,
+            "What is your farm location?",
+        )
+        self.assertEqual(
+            step2_result.action,
+            {
+                "type": "navigate",
+                "target": "add_crop",
+            },
+        )
+        self.assertEqual(Crop.objects.count(), 0)
+
+        # 3. Location & 4. Confirmation preparation (user provides Arif wala)
+        step3_result = self.service._handle_crop_create(
+            response=LLMResponse(
+                tool_call=ToolCall(
+                    call_id="call-step-3",
+                    tool_slug="crop.create",
+                    arguments={
+                        "farm_location": "Arif wala",
+                    },
+                ),
+            ),
+            context=self.context,
+        )
+
+        self.assertNotEqual(
+            step3_result.message,
+            "I could not prepare the crop listing for confirmation.",
+        )
+        self.assertIn(
+            "You want to list 12 ton of Wheat (grains) at 5000 per ton from Arif wala. Should I create this listing?",
+            step3_result.message,
+        )
+        self.assertEqual(
+            step3_result.action,
+            {
+                "type": "navigate",
+                "target": "add_crop",
+            },
+        )
+        self.assertEqual(Crop.objects.count(), 0)
+
+        pending = self.repository.get_pending_confirmation(
+            conversation=self.conversation,
+        )
+        self.assertIsNotNone(pending)
+        self.assertEqual(
+            pending.payload["arguments"]["farm_location"],
+            "Arif wala",
+        )
+
+        # 5. Confirmation (user says "yes") & 6. Crop creation
+        step5_result = self.service.generate(
+            system_prompt="You are AgriConnect AI Assistant.",
+            messages=[
+                {
+                    "role": "user",
+                    "content": "yes",
+                },
+            ],
+            context=self.context,
+        )
+
+        self.assertEqual(Crop.objects.count(), 1)
+        created_crop = Crop.objects.first()
+        self.assertIsNotNone(created_crop)
+        self.assertEqual(created_crop.name, "Wheat")
+        self.assertEqual(created_crop.category, "grains")
+        self.assertEqual(created_crop.quantity, 12)
+        self.assertEqual(created_crop.unit, "ton")
+        self.assertEqual(created_crop.price_per_unit, 5000)
+        self.assertEqual(created_crop.farm_location, "Arif wala")
+
+        self.assertEqual(
+            step5_result.message,
+            "Crop 'Wheat' was created successfully.",
+        )
+        self.assertEqual(
+            step5_result.action,
+            {
+                "type": "navigate",
+                "target": "my_crops",
+            },
+        )
+
+        # Confirm draft and pending confirmation are cleared
+        self.assertIsNone(
+            self.repository.get_pending_confirmation(
+                conversation=self.conversation,
+            )
+        )
+        self.assertIsNone(
+            self.repository.get_crop_draft(
+                conversation=self.conversation,
+            )
+        )
+

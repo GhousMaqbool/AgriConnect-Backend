@@ -95,8 +95,11 @@ class LLMService:
             }
 
             if user_message in yes_words:
-                tool_slug = pending_confirmation.get("tool_slug")
-                arguments = pending_confirmation.get("arguments", {})
+                tool_slug = (
+                    pending_confirmation.payload.get("tool_slug")
+                    or pending_confirmation.tool_slug
+                )
+                arguments = pending_confirmation.payload.get("arguments", {})
 
                 result = self._executor.execute(
                     tool_slug=tool_slug,
@@ -105,22 +108,20 @@ class LLMService:
                     confirmed=True,
                 )
 
-                self._conversation_repository.clear_pending_confirmation(
-                    conversation=conversation,
-                )
-                self._conversation_repository.clear_crop_draft(
+                self._conversation_repository.clear_crop_creation_state(
                     conversation=conversation,
                 )
 
                 action = result.metadata.get("action")
-                if action:
-                    return AIGenerationResult(
-                        message=result.message,
-                        action=action,
-                    )
+                if not action and tool_slug == "crop.create" and result.success:
+                    action = {
+                        "type": "navigate",
+                        "target": "my_crops",
+                    }
 
                 return AIGenerationResult(
                     message=result.message,
+                    action=action,
                 )
 
             # -------------------------------------------------
@@ -142,11 +143,7 @@ class LLMService:
             }
 
             if user_message in no_words:
-                self._conversation_repository.clear_pending_confirmation(
-                    conversation=conversation,
-                )
-
-                self._conversation_repository.clear_crop_draft(
+                self._conversation_repository.clear_crop_creation_state(
                     conversation=conversation,
                 )
 
