@@ -353,8 +353,14 @@ class LLMService:
         missing_fields = [
             field
             for field in self.REQUIRED_CROP_FIELDS
-            if arguments.get(field) is None
-            or arguments.get(field) == ""
+            if (
+                arguments.get(field) is None
+                or arguments.get(field) == ""
+                or (
+                    field in {"quantity", "price_per_unit"}
+                    and arguments.get(field) == 0
+                )
+            )
         ]
 
         # =====================================================
