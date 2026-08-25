@@ -93,8 +93,16 @@ class GeminiAdapter(BaseAdapter):
         """
         # 1. Standard response.function_calls check
         function_calls = getattr(response, "function_calls", None)
+
         if function_calls:
             call = function_calls[0]
+
+            logger.warning(
+                "GEMINI TOOL CALL: name=%s args=%r",
+                getattr(call, "name", None),
+                getattr(call, "args", None),
+            )
+
             return ToolCall(
                 call_id=getattr(call, "id", ""),
                 tool_slug=getattr(call, "name", ""),
@@ -104,18 +112,45 @@ class GeminiAdapter(BaseAdapter):
         # 2. Fallback: Check candidate content parts directly
         try:
             candidates = getattr(response, "candidates", None)
+
             if candidates and len(candidates) > 0:
-                parts = getattr(candidates[0].content, "parts", []) or []
+                parts = getattr(
+                    candidates[0].content,
+                    "parts",
+                    [],
+                ) or []
+
                 for part in parts:
-                    fn_call = getattr(part, "function_call", None)
+                    fn_call = getattr(
+                        part,
+                        "function_call",
+                        None,
+                    )
+
                     if fn_call:
+                        logger.warning(
+                            "GEMINI TOOL CALL FALLBACK: name=%s args=%r",
+                            getattr(fn_call, "name", None),
+                            getattr(fn_call, "args", None),
+                        )
+
                         return ToolCall(
                             call_id=getattr(fn_call, "id", ""),
                             tool_slug=getattr(fn_call, "name", ""),
-                            arguments=dict(getattr(fn_call, "args", {})),
+                            arguments=dict(
+                                getattr(
+                                    fn_call,
+                                    "args",
+                                    {},
+                                )
+                            ),
                         )
+
         except Exception as e:
-            logger.warning("Error inspecting response parts for function call: %s", e)
+            logger.warning(
+                "Error inspecting response parts for function call: %s",
+                e,
+            )
 
         return None
 
