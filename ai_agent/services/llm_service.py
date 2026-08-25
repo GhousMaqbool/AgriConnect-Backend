@@ -18,9 +18,9 @@ logger = logging.getLogger(__name__)
 
 
 class LLMService:
-    """
-    Coordinates communication between the LLM,
-    Tool Registry, Tool Executor and Conversation Repository.
+    """Coordinates communication between the LLM, Tool Registry, Tool Executor
+
+    and Conversation Repository.
     """
 
     REQUIRED_CROP_FIELDS = (
@@ -199,7 +199,6 @@ class LLMService:
         context: ToolContext,
         is_crop_creation_request: bool = False,
     ) -> AIGenerationResult:
-
         # -----------------------------------------------------
         # No tool call
         # -----------------------------------------------------
@@ -289,12 +288,9 @@ class LLMService:
         response: LLMResponse,
         context: ToolContext,
     ) -> AIGenerationResult:
-
-        conversation = (
-            self._conversation_repository.get_or_create(
-                conversation_id=context.conversation_id,
-                user=context.user,
-            )
+        conversation = self._conversation_repository.get_or_create(
+            conversation_id=context.conversation_id,
+            user=context.user,
         )
 
         # -----------------------------------------------------
@@ -314,10 +310,8 @@ class LLMService:
         # Load previous crop draft
         # -----------------------------------------------------
 
-        existing_draft = (
-            self._conversation_repository.get_crop_draft(
-                conversation=conversation,
-            )
+        existing_draft = self._conversation_repository.get_crop_draft(
+            conversation=conversation,
         )
 
         arguments = {}
@@ -332,7 +326,6 @@ class LLMService:
         # -----------------------------------------------------
 
         for key, value in incoming_arguments.items():
-
             if value is None:
                 continue
 
@@ -368,12 +361,10 @@ class LLMService:
         # =====================================================
 
         if missing_fields:
-
             next_field = missing_fields[0]
 
             logger.info(
-                "Crop creation incomplete. "
-                "Next field: %s",
+                "Crop creation incomplete. Next field: %s",
                 next_field,
             )
 
@@ -388,27 +379,17 @@ class LLMService:
             # -------------------------------------------------
 
             field_questions = {
-                "name": (
-                    "Ask the farmer only for the crop name."
-                ),
-                "category": (
-                    "Ask the farmer only for the crop category/type."
-                ),
-                "quantity": (
-                    "Ask the farmer only for the quantity "
-                    "of the crop."
-                ),
+                "name": "Ask the farmer only for the crop name.",
+                "category": "Ask the farmer only for the crop category/type.",
+                "quantity": "Ask the farmer only for the quantity of the crop.",
                 "unit": (
-                    "Ask the farmer only for the quantity unit "
-                    "(kg, ton, box, bundle, or bag)."
+                    "Ask the farmer only for the quantity unit (kg, ton, box,"
+                    " bundle, or bag)."
                 ),
                 "price_per_unit": (
-                    "Ask the farmer only for the price "
-                    "per quantity unit."
+                    "Ask the farmer only for the price per quantity unit."
                 ),
-                "farm_location": (
-                    "Ask the farmer only for the farm location."
-                ),
+                "farm_location": "Ask the farmer only for the farm location.",
             }
 
             instruction = field_questions[next_field]
@@ -420,7 +401,6 @@ class LLMService:
 
             # -------------------------------------------------
             # We don't execute the tool.
-            #
             # Instead, return a controlled question.
             # -------------------------------------------------
 
@@ -435,13 +415,9 @@ class LLMService:
                 "category": "What type or category is the crop?",
                 "quantity": "How much quantity do you have?",
                 "unit": (
-                    "What unit should I use: kg, ton, box, "
-                    "bundle, or bag?"
+                    "What unit should I use: kg, ton, box, bundle, or bag?"
                 ),
-                "price_per_unit": (
-                    "What price would you like to set "
-                    "per unit?"
-                ),
+                "price_per_unit": "What price would you like to set per unit?",
                 "farm_location": "What is your farm location?",
             }
 
@@ -450,12 +426,9 @@ class LLMService:
                 "category": "یہ کس قسم کی فصل ہے؟",
                 "quantity": "آپ کے پاس کتنی مقدار میں فصل ہے؟",
                 "unit": (
-                    "کون سا یونٹ استعمال کرنا ہے؟ "
-                    "کلو، ٹن، باکس، بنڈل یا بیگ؟"
+                    "کون سا یونٹ استعمال کرنا ہے؟ کلو، ٹن، باکس، بنڈل یا بیگ؟"
                 ),
-                "price_per_unit": (
-                    "آپ فی یونٹ کتنی قیمت رکھنا چاہتے ہیں؟"
-                ),
+                "price_per_unit": "آپ فی یونٹ کتنی قیمت رکھنا چاہتے ہیں؟",
                 "farm_location": "آپ کے فارم کی لوکیشن کیا ہے؟",
             }
 
@@ -495,10 +468,8 @@ class LLMService:
         # Check whether confirmation already exists
         # -----------------------------------------------------
 
-        pending = (
-            self._conversation_repository.get_pending_confirmation(
-                conversation=conversation,
-            )
+        pending = self._conversation_repository.get_pending_confirmation(
+            conversation=conversation,
         )
 
         if pending is not None:
@@ -508,6 +479,14 @@ class LLMService:
             pending = None
 
         if pending is None:
+            logger.warning("=== CROP CONFIRMATION DEBUG ===")
+            logger.warning("ARGS=%s", arguments)
+            logger.warning(
+                "TOOL REQUIRES CONFIRMATION=%s",
+                self._executor.registry.get(
+                    "crop.create"
+                ).requires_confirmation,
+            )
 
             confirmation_result = self._executor.execute(
                 tool_slug="crop.create",
@@ -515,6 +494,11 @@ class LLMService:
                 context=context,
                 confirmed=False,
             )
+
+            logger.warning("=== CONFIRMATION RESULT DEBUG ===")
+            logger.warning("success=%s", confirmation_result.success)
+            logger.warning("message=%s", confirmation_result.message)
+            logger.warning("metadata=%s", confirmation_result.metadata)
 
             logger.info(
                 "CROP CONFIRMATION RESULT: success=%s message=%s metadata=%s",
@@ -535,7 +519,6 @@ class LLMService:
                 "confirmation_required",
                 False,
             ):
-
                 self._conversation_repository.save_pending_confirmation(
                     conversation=conversation,
                     tool_slug="crop.create",
@@ -548,53 +531,24 @@ class LLMService:
                     "en",
                 )
 
-                name = arguments.get(
-                    "name",
-                    "",
-                )
-
-                category = arguments.get(
-                    "category",
-                    "",
-                )
-
-                quantity = arguments.get(
-                    "quantity",
-                    "",
-                )
-
-                unit = arguments.get(
-                    "unit",
-                    "",
-                )
-
-                price = arguments.get(
-                    "price_per_unit",
-                    "",
-                )
-
-                location = arguments.get(
-                    "farm_location",
-                    "",
-                )
+                name = arguments.get("name", "")
+                category = arguments.get("category", "")
+                quantity = arguments.get("quantity", "")
+                unit = arguments.get("unit", "")
+                price = arguments.get("price_per_unit", "")
+                location = arguments.get("farm_location", "")
 
                 if language == "ur":
-
                     confirmation_message = (
-                        f"آپ {quantity} {unit} "
-                        f"{name} کو {price} فی {unit} "
-                        f"کی قیمت پر {location} سے لسٹ کرنا چاہتے ہیں۔ "
-                        f"کیا میں یہ فصل لسٹ کر دوں؟"
+                        f"آپ {quantity} {unit} {name} کو {price} فی {unit} کی"
+                        f" قیمت پر {location} سے لسٹ کرنا چاہتے ہیں۔ کیا میں یہ"
+                        " فصل لسٹ کر دوں؟"
                     )
-
                 else:
-
                     confirmation_message = (
-                        f"You want to list {quantity} {unit} "
-                        f"of {name} ({category}) at "
-                        f"{price} per {unit} from "
-                        f"{location}. "
-                        f"Should I create this listing?"
+                        f"You want to list {quantity} {unit} of {name}"
+                        f" ({category}) at {price} per {unit} from {location}."
+                        " Should I create this listing?"
                     )
 
                 return AIGenerationResult(
@@ -610,10 +564,7 @@ class LLMService:
         # -----------------------------------------------------
 
         return AIGenerationResult(
-            message=(
-                "I could not prepare the crop listing "
-                "for confirmation."
-            ),
+            message="I could not prepare the crop listing for confirmation.",
         )
 
     # =========================================================
@@ -627,12 +578,9 @@ class LLMService:
         tool_result: ToolResult,
         action_override: dict | None = None,
     ) -> AIGenerationResult:
-
-        final_response = (
-            self._adapter.continue_generation(
-                response=response,
-                tool_result=tool_result,
-            )
+        final_response = self._adapter.continue_generation(
+            response=response,
+            tool_result=tool_result,
         )
 
         action = action_override or tool_result.metadata.get("action")
