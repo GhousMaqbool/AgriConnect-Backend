@@ -237,6 +237,21 @@ class GeminiAdapter(BaseAdapter):
         """
         Continue generation after a tool has been executed.
         """
+        logger.warning(
+            "GEMINI CONTINUE START: tool=%s success=%s",
+            response.tool_call.tool_slug if response.tool_call else None,
+            tool_result.success,
+        )
+        logger.warning(
+            "GEMINI CONTINUE CONTENTS COUNT: %s",
+            len(
+                (response.provider_context or {}).get(
+                    "contents",
+                    [],
+                )
+            ),
+        )
+
         context = response.provider_context or {}
 
         contents = list(
@@ -309,10 +324,16 @@ class GeminiAdapter(BaseAdapter):
         # ---------------------------------------------------------
         # Continue generation
         # ---------------------------------------------------------
+        logger.warning(
+            "GEMINI CONTINUE: calling generate_content()"
+        )
         final_response = self._client.models.generate_content(
             model=self.model,
             contents=updated_contents,
             config=config,
+        )
+        logger.warning(
+            "GEMINI CONTINUE: generate_content() returned"
         )
 
         text = ""
