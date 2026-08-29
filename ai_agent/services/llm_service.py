@@ -116,6 +116,7 @@ class LLMService:
         message = user_message.strip().lower()
 
         inquiry_phrases = (
+            # inquiries
             "open my inquiries",
             "show my inquiries",
             "go to my inquiries",
@@ -127,6 +128,32 @@ class LLMService:
             "show the inquiries",
             "go to inquiries",
             "take me to inquiries",
+
+            # singular inquiry
+            "open my inquiry",
+            "show my inquiry",
+            "go to my inquiry",
+            "open inquiry",
+            "show inquiry",
+            "open the inquiry",
+            "show the inquiry",
+            "go to inquiry",
+
+            # common spoken/voice variants
+            "open my enquiry",
+            "show my enquiry",
+            "go to my enquiry",
+            "open enquiry",
+            "show enquiry",
+            "enquiry screen",
+            "enquiries screen",
+            "open my enquiries",
+            "show my enquiries",
+            "go to my enquiries",
+            "open enquiries",
+            "show enquiries",
+            "go to enquiries",
+            "take me to enquiries",
         )
 
         return any(
