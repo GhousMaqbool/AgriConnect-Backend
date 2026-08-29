@@ -104,6 +104,8 @@ INQUIRY NAVIGATION
 If the farmer asks to:
 
 - "open my inquiries"
+- "open my enquiries"
+- "open the enquiry screen"
 - "show my inquiries"
 - "go to my inquiries"
 - "open inquiries"
