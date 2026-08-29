@@ -85,6 +85,55 @@ class LLMService:
             for phrase in chat_phrases
         )
 
+    @staticmethod
+    def _is_profile_navigation_request(
+        user_message: str,
+    ) -> bool:
+        message = user_message.strip().lower()
+
+        profile_phrases = (
+            "open my profile",
+            "show my profile",
+            "go to my profile",
+            "open profile",
+            "show profile",
+            "profile screen",
+            "open the profile",
+            "show the profile",
+            "go to profile",
+            "take me to profile",
+        )
+
+        return any(
+            phrase in message
+            for phrase in profile_phrases
+        )
+
+    @staticmethod
+    def _is_inquiries_navigation_request(
+        user_message: str,
+    ) -> bool:
+        message = user_message.strip().lower()
+
+        inquiry_phrases = (
+            "open my inquiries",
+            "show my inquiries",
+            "go to my inquiries",
+            "open inquiries",
+            "show inquiries",
+            "inquiry screen",
+            "inquiries screen",
+            "open the inquiries",
+            "show the inquiries",
+            "go to inquiries",
+            "take me to inquiries",
+        )
+
+        return any(
+            phrase in message
+            for phrase in inquiry_phrases
+        )
+
     # =========================================================
     # Public API
     # =========================================================
@@ -207,7 +256,7 @@ class LLMService:
                 )
 
         # -----------------------------------------------------
-        # Direct chat navigation
+        # Direct navigation
         # -----------------------------------------------------
         if self._is_chat_navigation_request(user_message):
             language = getattr(context, "language", "en")
@@ -222,6 +271,38 @@ class LLMService:
                 action={
                     "type": "navigate",
                     "target": "chat",
+                },
+            )
+
+        if self._is_profile_navigation_request(user_message):
+            language = getattr(context, "language", "en")
+
+            if language == "ur":
+                message = "ٹھیک ہے، میں آپ کی پروفائل کھول رہا ہوں۔"
+            else:
+                message = "Sure, I’m opening your profile."
+
+            return AIGenerationResult(
+                message=message,
+                action={
+                    "type": "navigate",
+                    "target": "profile",
+                },
+            )
+
+        if self._is_inquiries_navigation_request(user_message):
+            language = getattr(context, "language", "en")
+
+            if language == "ur":
+                message = "ٹھیک ہے، میں آپ کی انکوائریز کھول رہا ہوں۔"
+            else:
+                message = "Sure, I’m opening your inquiries."
+
+            return AIGenerationResult(
+                message=message,
+                action={
+                    "type": "navigate",
+                    "target": "inquiries",
                 },
             )
 
