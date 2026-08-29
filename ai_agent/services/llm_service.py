@@ -46,6 +46,46 @@ class LLMService:
         self._conversation_repository = conversation_repository
 
     # =========================================================
+    # Helper Methods
+    # =========================================================
+
+    @staticmethod
+    def _is_chat_navigation_request(
+        user_message: str,
+    ) -> bool:
+        message = user_message.strip().lower()
+
+        chat_phrases = (
+            "open chat",
+            "open chats",
+            "open the chat",
+            "open the chats",
+            "show chat",
+            "show chats",
+            "show the chat",
+            "show the chats",
+            "show chat screen",
+            "show the chat screen",
+            "go to chat",
+            "go to chats",
+            "go to chat screen",
+            "open chat screen",
+            "take me to chat",
+            "take me to chats",
+            "chat screen",
+            "chats screen",
+            "open my chat",
+            "open my chats",
+            "show my chat",
+            "show my chats",
+        )
+
+        return any(
+            phrase in message
+            for phrase in chat_phrases
+        )
+
+    # =========================================================
     # Public API
     # =========================================================
 
@@ -165,6 +205,25 @@ class LLMService:
                         "target": "farmer_dashboard",
                     },
                 )
+
+        # -----------------------------------------------------
+        # Direct chat navigation
+        # -----------------------------------------------------
+        if self._is_chat_navigation_request(user_message):
+            language = getattr(context, "language", "en")
+
+            if language == "ur":
+                message = "ٹھیک ہے، میں آپ کو چیٹ اسکرین پر لے جا رہا ہوں۔"
+            else:
+                message = "Sure, I’m opening your chat screen."
+
+            return AIGenerationResult(
+                message=message,
+                action={
+                    "type": "navigate",
+                    "target": "chat",
+                },
+            )
 
         # -----------------------------------------------------
         # Normal AI generation
