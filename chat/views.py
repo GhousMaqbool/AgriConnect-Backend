@@ -207,6 +207,7 @@ class ConversationViewSet(viewsets.ModelViewSet):
             Notification.objects.create(
                 user=receiver,
                 notification_type='chat',
+                related_id=conversation.id,
                 title="New Chat Message",
                 message=f"{sender_name} sent you a message."
             )

@@ -21,6 +21,14 @@ class Notification(models.Model):
         default='system'
     )
 
+    # ID of the related object:
+    # inquiry notification -> Inquiry.id
+    # chat notification -> Conversation.id
+    related_id = models.PositiveIntegerField(
+        null=True,
+        blank=True
+    )
+
     title = models.CharField(max_length=200)
     message = models.TextField()
 

@@ -91,6 +91,7 @@ class InquiryViewSet(viewsets.ModelViewSet):
             Notification.objects.create(
                 user=crop.farmer,
                 notification_type='inquiry',
+                related_id=inquiry.id,
                 title="New Inquiry Received",
                 message=(
                     f"{buyer_name} sent an inquiry "
@@ -160,6 +161,7 @@ class InquiryViewSet(viewsets.ModelViewSet):
             Notification.objects.create(
                 user=inquiry.buyer,
                 notification_type='inquiry',
+                related_id=inquiry.id,
                 title="Inquiry Accepted",
                 message=(
                     f"{farmer_name} accepted your inquiry "
@@ -221,6 +223,7 @@ class InquiryViewSet(viewsets.ModelViewSet):
             Notification.objects.create(
                 user=inquiry.buyer,
                 notification_type='inquiry',
+                related_id=inquiry.id,
                 title="Inquiry Rejected",
                 message=(
                     f"{farmer_name} rejected your inquiry "
