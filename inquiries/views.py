@@ -1,15 +1,24 @@
+from decimal import Decimal, InvalidOperation
+
 from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
 
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from crops.models import Crop
 from notifications_app.models import Notification
 
-from .models import Inquiry
-from .serializers import InquirySerializer, get_user_display_name
+from .models import Inquiry, Order, OrderStatusHistory
+from .serializers import (
+    InquirySerializer,
+    OrderSerializer,
+    get_user_display_name,
+)
 
 
 class InquiryViewSet(viewsets.ModelViewSet):
@@ -135,9 +144,45 @@ class InquiryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        from chat.models import Conversation
-
         with transaction.atomic():
+            crop = Crop.objects.select_for_update().get(pk=inquiry.crop_id)
+
+            try:
+                available_quantity = Decimal(str(crop.quantity))
+                requested_quantity = Decimal(
+                    str(inquiry.quantity_requested)
+                )
+            except (InvalidOperation, TypeError, ValueError):
+                return Response(
+                    {
+                        "error": "Inquiry quantity is invalid."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if requested_quantity <= 0 or (
+                available_quantity < requested_quantity
+            ):
+                return Response(
+                    {
+                        "error": "Crop stock is too low."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            crop.quantity = available_quantity - requested_quantity
+
+            if crop.quantity == 0:
+                crop.status = 'sold_out'
+
+            crop.save(
+                update_fields=[
+                    'quantity',
+                    'status',
+                    'updated_at',
+                ]
+            )
+
             inquiry.status = 'accepted'
             inquiry.save(
                 update_fields=[
@@ -145,6 +190,8 @@ class InquiryViewSet(viewsets.ModelViewSet):
                     'updated_at',
                 ]
             )
+
+            from chat.models import Conversation
 
             conversation, conversation_created = (
                 Conversation.objects.get_or_create(
@@ -154,6 +201,24 @@ class InquiryViewSet(viewsets.ModelViewSet):
                         'farmer': inquiry.farmer,
                     }
                 )
+            )
+
+            order = Order.objects.create(
+                inquiry=inquiry,
+                crop=crop,
+                buyer=inquiry.buyer,
+                farmer=inquiry.farmer,
+                quantity=requested_quantity,
+                price_per_unit=inquiry.offered_price,
+                total_price=(
+                    requested_quantity * inquiry.offered_price
+                ),
+            )
+
+            OrderStatusHistory.objects.create(
+                order=order,
+                status='confirmed',
+                changed_by=inquiry.farmer,
             )
 
             farmer_name = get_user_display_name(inquiry.farmer)
@@ -176,6 +241,7 @@ class InquiryViewSet(viewsets.ModelViewSet):
                 "message": "Inquiry accepted successfully.",
                 "conversation_id": conversation.id,
                 "conversation_created": conversation_created,
+                "order_id": order.id,
                 "data": serializer.data
             },
             status=status.HTTP_200_OK
@@ -269,3 +335,318 @@ class InquiryViewSet(viewsets.ModelViewSet):
             },
             status=status.HTTP_405_METHOD_NOT_ALLOWED
         )
+
+
+def _order_queryset():
+    return Order.objects.select_related(
+        'inquiry',
+        'crop',
+        'buyer',
+        'farmer',
+        'cancelled_by',
+    ).prefetch_related(
+        'history__changed_by',
+    )
+
+
+def _user_role(user):
+    if not hasattr(user, 'profile'):
+        return None
+    return user.profile.role
+
+
+def _notify_order_status(order, status_value, changed_by):
+    if changed_by == order.farmer:
+        recipient = order.buyer
+    else:
+        recipient = order.farmer
+
+    Notification.objects.create(
+        user=recipient,
+        notification_type='system',
+        related_id=order.id,
+        title="Order Status Updated",
+        message=(
+            f"Order #{order.id} status changed to "
+            f"{status_value}."
+        ),
+    )
+
+
+def _save_order_status(order, status_value, changed_by, note=''):
+    order.status = status_value
+    order.save(update_fields=['status', 'updated_at'])
+
+    OrderStatusHistory.objects.create(
+        order=order,
+        status=status_value,
+        changed_by=changed_by,
+        note=note,
+    )
+
+    _notify_order_status(order, status_value, changed_by)
+
+
+class OrderListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        queryset = _order_queryset().filter(
+            Q(buyer=request.user) | Q(farmer=request.user)
+        )
+
+        status_value = request.query_params.get('status')
+
+        if status_value:
+            queryset = queryset.filter(status=status_value)
+
+        serializer = OrderSerializer(
+            queryset,
+            many=True,
+            context={'request': request},
+        )
+
+        return Response(serializer.data)
+
+
+class OrderDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, order_id):
+        order = get_object_or_404(
+            _order_queryset().filter(
+                Q(buyer=request.user) | Q(farmer=request.user)
+            ),
+            pk=order_id,
+        )
+
+        serializer = OrderSerializer(
+            order,
+            context={'request': request},
+        )
+
+        return Response(serializer.data)
+
+
+class OrderStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, order_id):
+        status_value = request.data.get('status')
+        note = request.data.get('note', '')
+
+        if status_value not in {
+            choice[0] for choice in Order.STATUS_CHOICES
+        }:
+            return Response(
+                {
+                    "error": "Invalid order status."
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if not isinstance(note, str):
+            return Response(
+                {
+                    "error": "Note must be a string."
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        role = _user_role(request.user)
+
+        if role not in {'farmer', 'buyer'}:
+            return Response(
+                {
+                    "error": "Only farmers and buyers can update orders."
+                },
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        if status_value in {'ready', 'delivered'}:
+            if role != 'farmer':
+                return Response(
+                    {
+                        "error": "Only farmers can set this status."
+                    },
+                    status=status.HTTP_403_FORBIDDEN
+                )
+        elif status_value == 'completed':
+            if role != 'buyer':
+                return Response(
+                    {
+                        "error": "Only buyers can complete this order."
+                    },
+                    status=status.HTTP_403_FORBIDDEN
+                )
+        elif status_value == 'cancelled':
+            return Response(
+                {
+                    "error": "Use the cancel endpoint."
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        with transaction.atomic():
+            order = get_object_or_404(
+                Order.objects.select_for_update().filter(
+                    Q(buyer=request.user) | Q(farmer=request.user)
+                ),
+                pk=order_id,
+            )
+
+            if (
+                status_value in {'ready', 'delivered'}
+                and request.user != order.farmer
+            ) or (
+                status_value == 'completed'
+                and request.user != order.buyer
+            ):
+                return Response(
+                    {
+                        "error": "Only the order party can set this status."
+                    },
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            allowed_transitions = {
+                'confirmed': {'ready'},
+                'ready': {'delivered'},
+                'delivered': {'completed'},
+            }
+
+            if status_value not in allowed_transitions.get(
+                order.status,
+                set(),
+            ):
+                return Response(
+                    {
+                        "error": "Invalid order status transition."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            _save_order_status(
+                order,
+                status_value,
+                request.user,
+                note,
+            )
+
+        serializer = OrderSerializer(
+            get_object_or_404(
+                _order_queryset().filter(
+                    Q(buyer=request.user) | Q(farmer=request.user)
+                ),
+                pk=order_id,
+            ),
+            context={'request': request},
+        )
+
+        return Response(serializer.data)
+
+
+class OrderCancelView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, order_id):
+        reason = request.data.get('reason')
+
+        if not isinstance(reason, str) or not reason.strip():
+            return Response(
+                {
+                    "error": "Cancellation reason is required."
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        role = _user_role(request.user)
+
+        if role not in {'farmer', 'buyer'}:
+            return Response(
+                {
+                    "error": "Only farmers and buyers can cancel orders."
+                },
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        with transaction.atomic():
+            order = get_object_or_404(
+                Order.objects.select_for_update().select_related(
+                    'crop',
+                ).filter(
+                    Q(buyer=request.user) | Q(farmer=request.user)
+                ),
+                pk=order_id,
+            )
+
+            if (
+                role == 'farmer'
+                and request.user != order.farmer
+            ) or (
+                role == 'buyer'
+                and request.user != order.buyer
+            ):
+                return Response(
+                    {
+                        "error": "Only the order party can cancel it."
+                    },
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            if order.status not in {'confirmed', 'ready'}:
+                return Response(
+                    {
+                        "error": "This order cannot be cancelled."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            crop = Crop.objects.select_for_update().get(
+                pk=order.crop_id
+            )
+            crop.quantity += order.quantity
+
+            if crop.status == 'sold_out':
+                crop.status = 'active'
+
+            crop.save(
+                update_fields=[
+                    'quantity',
+                    'status',
+                    'updated_at',
+                ]
+            )
+
+            order.cancel_reason = reason.strip()
+            order.cancelled_by = request.user
+            order.status = 'cancelled'
+            order.save(
+                update_fields=[
+                    'cancel_reason',
+                    'cancelled_by',
+                    'status',
+                    'updated_at',
+                ]
+            )
+
+            OrderStatusHistory.objects.create(
+                order=order,
+                status='cancelled',
+                changed_by=request.user,
+                note=reason.strip(),
+            )
+
+            _notify_order_status(order, 'cancelled', request.user)
+
+        serializer = OrderSerializer(
+            get_object_or_404(
+                _order_queryset().filter(
+                    Q(buyer=request.user) | Q(farmer=request.user)
+                ),
+                pk=order_id,
+            ),
+            context={'request': request},
+        )
+
+        return Response(serializer.data)

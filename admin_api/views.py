@@ -13,7 +13,8 @@ from rest_framework.views import APIView
 
 from chat.models import Conversation
 from crops.models import Crop
-from inquiries.models import Inquiry
+from inquiries.models import Inquiry, Order
+from inquiries.serializers import OrderSerializer
 from support.models import SupportTicket
 from support.serializers import SupportTicketSerializer
 
@@ -115,6 +116,10 @@ class DashboardView(AdminAPIView):
             rejected=Count("id", filter=Q(status="rejected")),
             completed=Count("id", filter=Q(status="completed")),
         )
+        order_counts = Order.objects.aggregate(
+            total=Count("id"),
+            completed=Count("id", filter=Q(status="completed")),
+        )
         recent_users = User.objects.select_related("profile").order_by("-date_joined")[:5]
         recent_crops = Crop.objects.select_related("farmer", "farmer__profile").order_by("-created_at")[:5]
         recent_inquiries = Inquiry.objects.select_related(
@@ -125,6 +130,8 @@ class DashboardView(AdminAPIView):
                 "users": user_counts,
                 "crops": crop_counts,
                 "inquiries": inquiry_counts,
+                "total_orders": order_counts["total"],
+                "completed_orders": order_counts["completed"],
                 "recent_activity": {
                     "users": RecentUserSerializer(recent_users, many=True).data,
                     "crops": RecentCropSerializer(recent_crops, many=True, context={"request": request}).data,
@@ -330,6 +337,25 @@ class InquiryDetailView(AdminAPIView):
     def get(self, request, inquiry_id):
         inquiry = get_object_or_404(inquiry_queryset(), pk=inquiry_id)
         return Response(AdminInquirySerializer(inquiry).data)
+
+
+class AdminOrderListView(AdminAPIView):
+    def get(self, request):
+        queryset = Order.objects.select_related(
+            "inquiry",
+            "crop",
+            "buyer",
+            "farmer",
+            "cancelled_by",
+        ).prefetch_related(
+            "history__changed_by",
+        ).order_by("-created_at", "id")
+
+        return paginate(
+            request,
+            queryset,
+            OrderSerializer,
+        )
 
 
 class SupportTicketListView(AdminAPIView):

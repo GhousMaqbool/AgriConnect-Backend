@@ -2,7 +2,7 @@ from decimal import Decimal, InvalidOperation
 
 from rest_framework import serializers
 
-from .models import Inquiry
+from .models import Inquiry, Order, OrderStatusHistory
 
 
 def get_user_display_name(user):
@@ -29,6 +29,7 @@ class InquirySerializer(serializers.ModelSerializer):
 
     conversation_id = serializers.SerializerMethodField()
     can_chat = serializers.SerializerMethodField()
+    order_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Inquiry
@@ -56,6 +57,7 @@ class InquirySerializer(serializers.ModelSerializer):
 
             'conversation_id',
             'can_chat',
+            'order_id',
 
             'created_at',
             'updated_at',
@@ -68,6 +70,7 @@ class InquirySerializer(serializers.ModelSerializer):
             'status',
             'conversation_id',
             'can_chat',
+            'order_id',
             'created_at',
             'updated_at',
         ]
@@ -133,6 +136,12 @@ class InquirySerializer(serializers.ModelSerializer):
             return obj.conversation is not None
         except Inquiry.conversation.RelatedObjectDoesNotExist:
             return False
+
+    def get_order_id(self, obj):
+        try:
+            return obj.order.id
+        except Inquiry.order.RelatedObjectDoesNotExist:
+            return None
 
     def validate_message(self, value):
         value = value.strip()
@@ -208,3 +217,73 @@ class InquirySerializer(serializers.ModelSerializer):
             })
 
         return attrs
+
+
+class OrderStatusHistorySerializer(serializers.ModelSerializer):
+    changed_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderStatusHistory
+        fields = [
+            'status',
+            'note',
+            'changed_by_name',
+            'timestamp',
+        ]
+
+    def get_changed_by_name(self, obj):
+        return get_user_display_name(obj.changed_by)
+
+
+class OrderSerializer(serializers.ModelSerializer):
+    crop = serializers.SerializerMethodField()
+    buyer = serializers.SerializerMethodField()
+    farmer = serializers.SerializerMethodField()
+    inquiry_id = serializers.IntegerField(source='inquiry.id', read_only=True)
+    history = OrderStatusHistorySerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'id',
+            'status',
+            'quantity',
+            'price_per_unit',
+            'total_price',
+            'delivery_address',
+            'delivery_date',
+            'payment_method',
+            'crop',
+            'buyer',
+            'farmer',
+            'inquiry_id',
+            'created_at',
+            'history',
+        ]
+
+    def get_crop(self, obj):
+        image = None
+
+        if obj.crop.image:
+            try:
+                image = obj.crop.image.url
+            except (ValueError, AttributeError):
+                image = None
+
+        return {
+            'id': obj.crop.id,
+            'name': obj.crop.name,
+            'image': image,
+        }
+
+    def get_buyer(self, obj):
+        return {
+            'id': obj.buyer.id,
+            'name': get_user_display_name(obj.buyer),
+        }
+
+    def get_farmer(self, obj):
+        return {
+            'id': obj.farmer.id,
+            'name': get_user_display_name(obj.farmer),
+        }

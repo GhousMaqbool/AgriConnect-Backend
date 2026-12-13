@@ -16,6 +16,9 @@ urlpatterns = [
     # Inquiry APIs
     path("api/inquiries/", include("inquiries.urls")),
 
+    # Order APIs
+    path("api/orders/", include("inquiries.order_urls")),
+
     # Notification APIs
     path(
         "api/notifications/",

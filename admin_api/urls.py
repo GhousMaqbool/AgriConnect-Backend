@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    AdminOrderListView,
     AnalyticsView,
     CropDetailView,
     CropListView,
@@ -77,6 +78,12 @@ urlpatterns = [
         "inquiries/<int:inquiry_id>/",
         InquiryDetailView.as_view(),
         name="admin-inquiry-detail",
+    ),
+
+    path(
+        "orders/",
+        AdminOrderListView.as_view(),
+        name="admin-order-list",
     ),
 
     # Customer Support APIs
