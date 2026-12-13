@@ -40,6 +40,14 @@ OPENWEATHER_API_KEY = config(
     default="",
 )
 
+GOOGLE_CLIENT_ID = config(
+    "GOOGLE_CLIENT_ID",
+    default=(
+        "300944378866-bbj5h98f33pa8j42695elq7b5ttaknps."
+        "apps.googleusercontent.com"
+    ),
+)
+
 # Only this email may use the application admin role
 # and admin APIs.
 PRIMARY_ADMIN_EMAIL = config(

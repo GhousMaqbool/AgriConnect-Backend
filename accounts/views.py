@@ -2,6 +2,9 @@ import logging
 import random
 from datetime import timedelta
 
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
@@ -18,12 +21,14 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .serializers import (
     RegisterSerializer,
     LoginSerializer,
+    GoogleLoginSerializer,
     ForgotPasswordSerializer,
     VerifyResetOTPSerializer,
     ResetPasswordSerializer,
     VerifyEmailOTPSerializer,
     UserProfileSerializer,
 )
+from .models import UserProfile
 
 
 logger = logging.getLogger(__name__)
@@ -304,6 +309,119 @@ class LoginView(APIView):
             return Response(
                 {"error": "Invalid email or password"},
                 status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        refresh = RefreshToken.for_user(user)
+        full_name = user.get_full_name().strip() or user.username
+
+        return Response(
+            {
+                "message": "Login successful",
+                "user": {
+                    "id": user.id,
+                    "username": user.username,
+                    "full_name": full_name,
+                    "email": user.email,
+                    "role": profile.role,
+                    "phone": profile.phone,
+                    "address": profile.address,
+                },
+                "tokens": {
+                    "refresh": str(refresh),
+                    "access": str(refresh.access_token),
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class GoogleLoginView(APIView):
+
+    def post(self, request):
+        serializer = GoogleLoginSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            token_info = google_id_token.verify_oauth2_token(
+                serializer.validated_data["id_token"],
+                google_requests.Request(),
+                settings.GOOGLE_CLIENT_ID,
+            )
+        except (GoogleAuthError, ValueError):
+            return Response(
+                {"error": "Invalid Google ID token"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        email = (token_info.get("email") or "").strip().lower()
+        if not email or token_info.get("email_verified") is not True:
+            return Response(
+                {"error": "Google account email is not verified"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        user = User.objects.select_related("profile").filter(
+            email__iexact=email,
+        ).first()
+
+        if user is None:
+            role = serializer.validated_data.get("role", "").strip().lower()
+            if role not in {"farmer", "buyer"}:
+                return Response(
+                    {"needs_role": True},
+                    status=status.HTTP_200_OK,
+                )
+
+            base_username = email.split("@")[0].replace(" ", "")
+            username = base_username
+            counter = 1
+
+            while User.objects.filter(username=username).exists():
+                username = f"{base_username}{counter}"
+                counter += 1
+
+            user = User.objects.create_user(
+                username=username,
+                email=email,
+                password=None,
+                first_name=(token_info.get("name") or "").strip(),
+                is_active=True,
+            )
+            profile = UserProfile.objects.create(
+                user=user,
+                role=role,
+                phone="",
+                address="",
+                is_email_verified=True,
+            )
+        else:
+            try:
+                profile = user.profile
+            except UserProfile.DoesNotExist:
+                logger.error(
+                    "User profile was not found during Google login for %s",
+                    email,
+                )
+                return Response(
+                    {"error": "Your account profile could not be found."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        if not user.is_active:
+            return Response(
+                {
+                    "error": (
+                        "Your account has been suspended. "
+                        "Please contact support."
+                    ),
+                    "account_suspended": True,
+                },
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         refresh = RefreshToken.for_user(user)
