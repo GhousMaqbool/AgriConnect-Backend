@@ -143,3 +143,41 @@ class OrderFlowTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+
+    def test_farmer_dashboard_stats(self):
+        self._create_inquiry()
+        ready_order = self._create_order()
+        ready_order.status = 'ready'
+        ready_order.save(update_fields=['status'])
+        zero_stock_crop = Crop.objects.create(
+            farmer=self.farmer,
+            name='Empty Wheat',
+            category='grains',
+            quantity=Decimal('0'),
+            unit='kg',
+            price_per_unit=Decimal('20'),
+            farm_location='Test farm',
+            status='active',
+        )
+        Inquiry.objects.create(
+            crop=zero_stock_crop,
+            buyer=self.buyer,
+            farmer=self.farmer,
+            message='Still pending',
+            offered_price=Decimal('20'),
+            quantity_requested=Decimal('1'),
+            status='pending',
+        )
+        self.client.force_authenticate(user=self.farmer)
+
+        response = self.client.get('/api/farmer/dashboard-stats/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data,
+            {
+                'active_crops': 1,
+                'pending_inquiries': 2,
+                'active_orders': 1,
+            },
+        )

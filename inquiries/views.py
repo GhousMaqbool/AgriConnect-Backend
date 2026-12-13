@@ -337,6 +337,38 @@ class InquiryViewSet(viewsets.ModelViewSet):
         )
 
 
+class FarmerDashboardStatsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if (
+            not hasattr(request.user, 'profile')
+            or request.user.profile.role != 'farmer'
+        ):
+            return Response(
+                {
+                    'error': 'Only farmers can view dashboard statistics.'
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        return Response({
+            'active_crops': Crop.objects.filter(
+                farmer=request.user,
+                status='active',
+                quantity__gt=0,
+            ).count(),
+            'pending_inquiries': Inquiry.objects.filter(
+                crop__farmer=request.user,
+                status='pending',
+            ).count(),
+            'active_orders': Order.objects.filter(
+                farmer=request.user,
+                status__in=['confirmed', 'ready', 'delivered'],
+            ).count(),
+        })
+
+
 def _order_queryset():
     return Order.objects.select_related(
         'inquiry',

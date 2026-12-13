@@ -3,6 +3,8 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+from inquiries.views import FarmerDashboardStatsView
+
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -12,6 +14,11 @@ urlpatterns = [
 
     # Crop APIs
     path("api/crops/", include("crops.urls")),
+
+    path(
+        "api/farmer/dashboard-stats/",
+        FarmerDashboardStatsView.as_view(),
+    ),
 
     # Inquiry APIs
     path("api/inquiries/", include("inquiries.urls")),
