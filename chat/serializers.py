@@ -60,20 +60,9 @@ class ConversationSerializer(serializers.ModelSerializer):
     other_user_name = serializers.SerializerMethodField()
     other_user_role = serializers.SerializerMethodField()
 
-    crop_id = serializers.IntegerField(
-        source='inquiry.crop_id',
-        read_only=True
-    )
-
-    crop_name = serializers.CharField(
-        source='inquiry.crop.name',
-        read_only=True
-    )
-
-    inquiry_status = serializers.CharField(
-        source='inquiry.status',
-        read_only=True
-    )
+    crop_id = serializers.SerializerMethodField()
+    crop_name = serializers.SerializerMethodField()
+    inquiry_status = serializers.SerializerMethodField()
 
     last_message = serializers.SerializerMethodField()
     last_message_at = serializers.SerializerMethodField()
@@ -129,6 +118,15 @@ class ConversationSerializer(serializers.ModelSerializer):
 
     def get_buyer_name(self, obj):
         return get_user_display_name(obj.buyer)
+
+    def get_crop_id(self, obj):
+        return obj.inquiry.crop_id if obj.inquiry else None
+
+    def get_crop_name(self, obj):
+        return obj.inquiry.crop.name if obj.inquiry else None
+
+    def get_inquiry_status(self, obj):
+        return obj.inquiry.status if obj.inquiry else None
 
     def get_farmer_name(self, obj):
         return get_user_display_name(obj.farmer)

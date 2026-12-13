@@ -123,19 +123,18 @@ class InquirySerializer(serializers.ModelSerializer):
         return get_user_display_name(obj.farmer)
 
     def get_conversation_id(self, obj):
-        try:
-            return obj.conversation.id
-        except Inquiry.conversation.RelatedObjectDoesNotExist:
-            return None
+        from chat.models import Conversation
+
+        return Conversation.objects.filter(
+            buyer=obj.buyer,
+            farmer=obj.farmer,
+        ).values_list('id', flat=True).first()
 
     def get_can_chat(self, obj):
         if obj.status != 'accepted':
             return False
 
-        try:
-            return obj.conversation is not None
-        except Inquiry.conversation.RelatedObjectDoesNotExist:
-            return False
+        return self.get_conversation_id(obj) is not None
 
     def get_order_id(self, obj):
         try:

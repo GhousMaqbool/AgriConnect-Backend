@@ -191,16 +191,12 @@ class InquiryViewSet(viewsets.ModelViewSet):
                 ]
             )
 
-            from chat.models import Conversation
+            from chat.models import Message, get_or_create_conversation
 
-            conversation, conversation_created = (
-                Conversation.objects.get_or_create(
-                    inquiry=inquiry,
-                    defaults={
-                        'buyer': inquiry.buyer,
-                        'farmer': inquiry.farmer,
-                    }
-                )
+            conversation, conversation_created = get_or_create_conversation(
+                inquiry.buyer,
+                inquiry.farmer,
+                inquiry=inquiry,
             )
 
             order = Order.objects.create(
@@ -219,6 +215,15 @@ class InquiryViewSet(viewsets.ModelViewSet):
                 order=order,
                 status='confirmed',
                 changed_by=inquiry.farmer,
+            )
+
+            Message.objects.create(
+                conversation=conversation,
+                sender=inquiry.farmer,
+                text=(
+                    f"Order #{order.id} confirmed: {crop.name} "
+                    f"{order.quantity} {crop.unit}"
+                ),
             )
 
             farmer_name = get_user_display_name(inquiry.farmer)

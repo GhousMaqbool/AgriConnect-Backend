@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from inquiries.models import Inquiry
 from notifications_app.models import Notification
 
-from .models import Conversation, Message
+from .models import Conversation, Message, get_or_create_conversation
 from .serializers import (
     ConversationSerializer,
     MessageSerializer,
@@ -91,12 +91,10 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        conversation, created = Conversation.objects.get_or_create(
+        conversation, created = get_or_create_conversation(
+            inquiry.buyer,
+            inquiry.farmer,
             inquiry=inquiry,
-            defaults={
-                'buyer': inquiry.buyer,
-                'farmer': inquiry.farmer,
-            }
         )
 
         serializer = self.get_serializer(conversation)
