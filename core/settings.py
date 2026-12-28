@@ -307,9 +307,8 @@ REST_FRAMEWORK = {
 # =========================================================
 
 SIMPLE_JWT = {
-    # Testing configuration.
-    # Reduce this lifetime before final production.
-    "ACCESS_TOKEN_LIFETIME": timedelta(days=1),
+    "USER_AUTHENTICATION_RULE": "accounts.session_views.session_user_allowed",
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=30),
     "ROTATE_REFRESH_TOKENS": False,
     "BLACKLIST_AFTER_ROTATION": False,
@@ -368,6 +367,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
 
     # Local applications
     "accounts",

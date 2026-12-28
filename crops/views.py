@@ -1,3 +1,6 @@
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+
 from rest_framework import status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -83,19 +86,14 @@ class CropViewSet(viewsets.ModelViewSet):
             False,
         )
 
-        instance = self.get_object()
-
-        serializer = self.get_serializer(
-            instance,
-            data=request.data,
-            partial=partial,
-        )
-
-        serializer.is_valid(
-            raise_exception=True,
-        )
-
-        serializer.save()
+        self.get_object()
+        with transaction.atomic():
+            instance = get_object_or_404(
+                self.get_queryset().select_for_update(), pk=kwargs['pk'],
+            )
+            serializer = self.get_serializer(instance, data=request.data, partial=partial)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
 
         return Response(
             {
@@ -117,14 +115,32 @@ class CropViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        crop = self.get_object()
-
-        if crop.image:
-            crop.image.delete(
-                save=False,
+        with transaction.atomic():
+            # Lock the crop while checking its history so an inquiry or order
+            # cannot be added between the check and deletion.
+            crop = get_object_or_404(
+                self.get_queryset().select_for_update(),
+                pk=kwargs["pk"],
             )
 
-        crop.delete()
+            if crop.inquiries.exists() or crop.orders.exists():
+                return Response(
+                    {
+                        "error": (
+                            "Crop cannot be deleted because inquiry or "
+                            "order history exists."
+                        ),
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            image = crop.image
+            crop.delete()
+
+            if image:
+                transaction.on_commit(
+                    lambda: image.delete(save=False),
+                )
 
         return Response(
             {

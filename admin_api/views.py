@@ -296,6 +296,10 @@ class CropStatusView(AdminAPIView):
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
             crop = get_object_or_404(Crop.objects.select_for_update(), pk=crop_id)
+            if serializer.validated_data['status'] == 'active' and crop.quantity <= 0:
+                return Response({'status': ['Active crops must have positive stock.']}, status=status.HTTP_400_BAD_REQUEST)
+            if serializer.validated_data['status'] == 'sold_out' and crop.quantity != 0:
+                return Response({'status': ['Sold-out crops must have zero stock.']}, status=status.HTTP_400_BAD_REQUEST)
             crop.status = serializer.validated_data["status"]
             crop.save(update_fields=["status", "updated_at"])
         return Response(AdminCropSerializer(get_object_or_404(crop_queryset(), pk=crop_id), context={"request": request}).data)

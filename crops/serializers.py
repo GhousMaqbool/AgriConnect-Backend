@@ -56,6 +56,16 @@ class CropSerializer(serializers.ModelSerializer):
 
         return obj.farmer.username
 
+    def validate(self, attrs):
+        quantity = attrs.get('quantity', self.instance.quantity if self.instance else None)
+        crop_status = attrs.get('status', self.instance.status if self.instance else 'active')
+        if quantity is not None:
+            if crop_status == 'active' and quantity <= 0:
+                raise serializers.ValidationError({'status': 'Active crops must have positive stock.'})
+            if crop_status == 'sold_out' and quantity != 0:
+                raise serializers.ValidationError({'status': 'Sold-out crops must have zero stock.'})
+        return attrs
+
     def get_image_url(self, obj):
         if not obj.image:
             return None

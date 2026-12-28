@@ -1,5 +1,24 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
+from decimal import Decimal
+from PIL import Image, UnidentifiedImageError
+
+
+def validate_crop_image(image):
+    if image.size > 5 * 1024 * 1024:
+        raise ValidationError('Image must be at most 5 MB.')
+    try:
+        image.seek(0)
+        with Image.open(image) as content:
+            if content.format not in {'JPEG', 'PNG', 'WEBP'}:
+                raise ValidationError('Upload a JPEG, PNG, or WebP image.')
+            content.verify()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise ValidationError('Upload a valid JPEG, PNG, or WebP image.')
+    finally:
+        image.seek(0)
 
 
 class Crop(models.Model):
@@ -37,14 +56,14 @@ class Crop(models.Model):
     category = models.CharField(max_length=30, choices=CATEGORY_CHOICES)
     description = models.TextField(blank=True, null=True)
 
-    quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    quantity = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal('0'))])
     unit = models.CharField(max_length=20, choices=UNIT_CHOICES, default='kg')
-    price_per_unit = models.DecimalField(max_digits=10, decimal_places=2)
+    price_per_unit = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal('0.01'))])
 
     farm_location = models.CharField(max_length=255)
     estimated_harvest_date = models.DateField(blank=True, null=True)
 
-    image = models.ImageField(upload_to='crops/', blank=True, null=True)
+    image = models.ImageField(upload_to='crops/', blank=True, null=True, validators=[validate_crop_image])
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
 
@@ -57,6 +76,34 @@ class Crop(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        constraints = [
+            models.CheckConstraint(condition=models.Q(price_per_unit__gt=0, price_per_unit__lte=Decimal('99999999.99')), name='crop_price_positive'),
+            models.CheckConstraint(condition=models.Q(quantity__gte=0, quantity__lte=Decimal('99999999.99')), name='crop_quantity_nonnegative'),
+            models.CheckConstraint(
+                condition=(models.Q(status='active', quantity__gt=0) | models.Q(status='sold_out', quantity=0) | models.Q(status='draft', quantity__gte=0)),
+                name='crop_status_matches_stock',
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.quantity is not None:
+            if self.status == 'active' and self.quantity <= 0:
+                raise ValidationError({'status': 'Active crops must have positive stock.'})
+            if self.status == 'sold_out' and self.quantity != 0:
+                raise ValidationError({'status': 'Sold-out crops must have zero stock.'})
 
     def __str__(self):
         return f"{self.name} - {self.farmer.username}"
+
+
+class FavouriteCrop(models.Model):
+    buyer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='favourite_crops')
+    crop = models.ForeignKey(Crop, on_delete=models.CASCADE, related_name='favourites')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['buyer', 'crop'], name='unique_buyer_favourite_crop'),
+        ]

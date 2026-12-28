@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.test import override_settings
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -7,6 +8,7 @@ from crops.models import Crop
 from inquiries.models import Inquiry
 
 
+@override_settings(PRIMARY_ADMIN_EMAIL="admin@example.com")
 class AdminAPITestCase(APITestCase):
     def make_user(self, username, role="farmer", is_staff=False, is_superuser=False, verified=True, active=True):
         user = User.objects.create_user(

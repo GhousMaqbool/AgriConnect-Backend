@@ -1,5 +1,5 @@
 import logging
-import random
+import secrets
 from datetime import timedelta
 
 from google.auth.exceptions import GoogleAuthError
@@ -8,6 +8,8 @@ from google.oauth2 import id_token as google_id_token
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
+from django.utils.crypto import constant_time_compare, salted_hmac
 import requests
 from django.utils import timezone
 
@@ -18,6 +20,8 @@ from rest_framework.views import APIView
 
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from admin_api.permissions import can_access_admin, is_primary_email
+
 from .serializers import (
     RegisterSerializer,
     LoginSerializer,
@@ -26,15 +30,65 @@ from .serializers import (
     VerifyResetOTPSerializer,
     ResetPasswordSerializer,
     VerifyEmailOTPSerializer,
+    VerificationEmailSerializer,
     UserProfileSerializer,
 )
-from .models import UserProfile
+from .models import PasswordResetRateLimit, UserProfile
+from .verification import issue_code, limit_verification, locked_limit, pending_profile, verify_code
 
 
 logger = logging.getLogger(__name__)
 
 
-def send_otp_email(subject, message, recipient_email):
+def admin_login_error(user, profile):
+    is_primary = is_primary_email(user.email)
+
+    if (user.is_staff or profile.role == "admin") and not is_primary:
+        return Response(
+            {
+                "error": "This administrator account is not authorized.",
+                "admin_access_denied": True,
+            },
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    if is_primary and (not user.is_staff or profile.role != "admin"):
+        return Response(
+            {
+                "error": "Primary administrator account is not configured correctly.",
+                "admin_configuration_error": True,
+            },
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return None
+
+
+def email_login_error(user, profile):
+    if profile.is_email_verified:
+        return None
+    if (
+        profile.email_otp and not user.is_active
+        and profile.role in ("farmer", "buyer")
+        and not user.is_staff and not user.is_superuser
+    ):
+        return Response(
+            {
+                "error": "Please verify your email before logging in.",
+                "requires_email_verification": True,
+                "email": user.email,
+            },
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    if user.is_active:
+        # Legacy accounts without a pending challenge cannot use resend.
+        return Response(
+            {"error": "Please contact support to verify your email."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    # Let the existing suspension check handle other inactive accounts.
+    return None
+
+
+def send_otp_email(subject, message, recipient_email, log_errors=True):
     """Send an OTP email through the Brevo HTTPS API."""
 
     if not settings.BREVO_API_KEY:
@@ -83,41 +137,65 @@ def send_otp_email(subject, message, recipient_email):
         if error.response is not None:
             response_body = error.response.text
 
-        logger.exception(
-            "Brevo API email sending failed for %s. Response: %s",
-            recipient_email,
-            response_body,
-        )
+        if log_errors:
+            logger.exception(
+                "Brevo API email sending failed for %s. Response: %s",
+                recipient_email,
+                response_body,
+            )
         raise
 
 
-class RegisterView(APIView):
+def deliver_verification_code(email, code):
+    try:
+        send_otp_email(
+            subject="Verify your AgriConnect email",
+            message=(
+                f"Your AgriConnect email verification code is {code}. "
+                "It expires in 10 minutes. If you didn't sign up, ignore this email."
+            ),
+            recipient_email=email,
+            log_errors=False,
+        )
+    except Exception:
+        # Provider errors can include the message body.
+        logger.error("Registration email delivery failed.")
+        return False
+    return True
 
+
+class RegisterView(APIView):
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
-
-        if not serializer.is_valid():
-            return Response(
-                serializer.errors,
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
         try:
-            user = serializer.save()
-            profile = user.profile
-        except Exception as error:
-            logger.exception("Registration data could not be saved")
+            with transaction.atomic():
+                limit_verification(request, email, sending=True)
+                user = serializer.save()
+                profile = user.profile
+                code = issue_code(profile)
+        except IntegrityError as error:
+            if getattr(getattr(error.__cause__, "diag", None), "constraint_name", None) == "auth_user_email_ci_unique":
+                return Response(
+                    {"email": "This email is unavailable. Try logging in."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             return Response(
-                {
-                    "error": "Registration could not be completed.",
-                    "details": str(error),
-                },
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                {"error": "Registration could not be completed. Please try again."},
+                status=status.HTTP_409_CONFLICT,
             )
 
+        # Keep the inactive account recoverable via resend if Brevo is down.
+        sent = deliver_verification_code(email, code)
         return Response(
             {
-                "message": "User registered successfully.",
+                "message": (
+                    "Please verify your email before logging in." if sent
+                    else "Email delivery failed. Please request another verification code."
+                ),
+                "requires_email_verification": True,
+                "verification_email_sent": sent,
                 "data": {
                     "id": user.id,
                     "username": user.username,
@@ -131,57 +209,34 @@ class RegisterView(APIView):
         )
 
 
-class VerifyEmailOTPView(APIView):
+class ResendEmailOTPView(APIView):
+    def post(self, request):
+        serializer = VerificationEmailSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+        with transaction.atomic():
+            limit_verification(request, email, sending=True)
+            profile = pending_profile(email)
+            if profile:
+                code = issue_code(profile)
+        if profile:
+            deliver_verification_code(email, code)
+        return Response({"message": "If verification is pending, a code will be sent."})
 
+
+class VerifyEmailOTPView(APIView):
     def post(self, request):
         serializer = VerifyEmailOTPSerializer(data=request.data)
-
-        if serializer.is_valid():
-            email = serializer.validated_data["email"]
-            otp = serializer.validated_data["otp"]
-
-            try:
-                user = User.objects.get(email=email)
-            except User.DoesNotExist:
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+        with transaction.atomic():
+            limit_verification(request, email, sending=False)
+            if not verify_code(pending_profile(email), serializer.validated_data["otp"]):
                 return Response(
-                    {"error": "Invalid email or OTP"},
+                    {"error": "Invalid or expired verification code."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-
-            profile = user.profile
-
-            if profile.is_email_verified:
-                return Response(
-                    {"message": "Email already verified"},
-                    status=status.HTTP_200_OK,
-                )
-
-            if profile.email_otp != otp:
-                return Response(
-                    {"error": "Invalid OTP"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            if profile.email_otp_expiry is None or timezone.now() > profile.email_otp_expiry:
-                return Response(
-                    {"error": "OTP has expired"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            user.is_active = True
-            user.save()
-
-            profile.email_otp = None
-            profile.email_otp_expiry = None
-            profile.is_email_verified = True
-            profile.save()
-
-            return Response(
-                {"message": "Email verified successfully. You can now login."},
-                status=status.HTTP_200_OK,
-            )
-
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"message": "Email verified successfully. You can now login."})
 
 
 class LoginView(APIView):
@@ -229,63 +284,13 @@ class LoginView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        primary_admin_email = (
-            settings.PRIMARY_ADMIN_EMAIL
-            .strip()
-            .casefold()
-        )
-        user_email = (
-            user_obj.email or ""
-        ).strip().casefold()
+        admin_error = admin_login_error(user_obj, profile)
+        if admin_error is not None:
+            return admin_error
 
-        has_admin_identity = (
-            user_obj.is_staff
-            or profile.role == "admin"
-        )
-        is_primary_admin_email = bool(
-            primary_admin_email
-        ) and user_email == primary_admin_email
-
-        # Legacy or unauthorized administrator accounts must never receive
-        # application access, even if their password is correct.
-        if has_admin_identity and not is_primary_admin_email:
-            return Response(
-                {
-                    "error": (
-                        "This administrator account "
-                        "is not authorized."
-                    ),
-                    "admin_access_denied": True,
-                },
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        # The configured primary email must also retain both Django staff
-        # status and the application-level admin role.
-        if is_primary_admin_email and (
-            not user_obj.is_staff
-            or profile.role != "admin"
-        ):
-            return Response(
-                {
-                    "error": (
-                        "Primary administrator account "
-                        "is not configured correctly."
-                    ),
-                    "admin_configuration_error": True,
-                },
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        if not profile.is_email_verified:
-            return Response(
-                {
-                    "error": "Please verify your email before logging in.",
-                    "requires_email_verification": True,
-                    "email": user_obj.email,
-                },
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        verification_error = email_login_error(user_obj, profile)
+        if verification_error is not None:
+            return verification_error
 
         if not user_obj.is_active:
             return Response(
@@ -323,6 +328,7 @@ class LoginView(APIView):
                     "full_name": full_name,
                     "email": user.email,
                     "role": profile.role,
+                    "can_access_admin": can_access_admin(user),
                     "phone": profile.phone,
                     "address": profile.address,
                 },
@@ -377,28 +383,47 @@ class GoogleLoginView(APIView):
                     status=status.HTTP_200_OK,
                 )
 
-            base_username = email.split("@")[0].replace(" ", "")
-            username = base_username
-            counter = 1
+            try:
+                with transaction.atomic():
+                    # Serialize first-time Google and password signups for this address.
+                    locked_limit("email", email)
+                    if email.casefold() == settings.PRIMARY_ADMIN_EMAIL.strip().casefold():
+                        return Response(
+                            {"error": "This email is reserved for administration."},
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+                    if User.objects.filter(email__iexact=email).exists():
+                        return Response(
+                            {"error": "Account already exists. Please sign in again."},
+                            status=status.HTTP_409_CONFLICT,
+                        )
+                    base_username = email.split("@")[0].replace(" ", "")
+                    username = base_username
+                    counter = 1
 
-            while User.objects.filter(username=username).exists():
-                username = f"{base_username}{counter}"
-                counter += 1
+                    while User.objects.filter(username=username).exists():
+                        username = f"{base_username}{counter}"
+                        counter += 1
 
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                password=None,
-                first_name=(token_info.get("name") or "").strip(),
-                is_active=True,
-            )
-            profile = UserProfile.objects.create(
-                user=user,
-                role=role,
-                phone="",
-                address="",
-                is_email_verified=True,
-            )
+                    user = User.objects.create_user(
+                        username=username,
+                        email=email,
+                        password=None,
+                        first_name=(token_info.get("name") or "").strip(),
+                        is_active=True,
+                    )
+                    profile = UserProfile.objects.create(
+                        user=user,
+                        role=role,
+                        phone="",
+                        address="",
+                        is_email_verified=True,
+                    )
+            except IntegrityError:
+                return Response(
+                    {"error": "Account registration conflicted. Please sign in again."},
+                    status=status.HTTP_409_CONFLICT,
+                )
         else:
             try:
                 profile = user.profile
@@ -411,6 +436,14 @@ class GoogleLoginView(APIView):
                     {"error": "Your account profile could not be found."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+
+        admin_error = admin_login_error(user, profile)
+        if admin_error is not None:
+            return admin_error
+
+        verification_error = email_login_error(user, profile)
+        if verification_error is not None:
+            return verification_error
 
         if not user.is_active:
             return Response(
@@ -425,6 +458,7 @@ class GoogleLoginView(APIView):
             )
 
         refresh = RefreshToken.for_user(user)
+        refresh["google_login"] = True
         full_name = user.get_full_name().strip() or user.username
 
         return Response(
@@ -436,6 +470,7 @@ class GoogleLoginView(APIView):
                     "full_name": full_name,
                     "email": user.email,
                     "role": profile.role,
+                    "can_access_admin": can_access_admin(user),
                     "phone": profile.phone,
                     "address": profile.address,
                 },
@@ -448,190 +483,142 @@ class GoogleLoginView(APIView):
         )
 
 
-class ForgotPasswordView(APIView):
+RESET_WINDOW = timedelta(hours=1)
+RESET_GENERIC_MESSAGE = "If an eligible account exists, a reset code will be sent."
+RESET_INVALID_MESSAGE = "Invalid or expired reset code."
+RESET_THROTTLED_MESSAGE = "Too many reset attempts. Please try again later."
 
+
+def reset_digest(purpose, value):
+    return salted_hmac("accounts.password_reset." + purpose, value, algorithm="sha256").hexdigest()
+
+
+def reset_rate_state(request, email, sending=False):
+    # Called inside an atomic transaction; lock persistent counters shared by workers.
+    now = timezone.now()
+    identity = reset_digest("email", email)
+    address = reset_digest("ip", request.META.get("REMOTE_ADDR", "unknown"))
+    states = []
+    for key in (identity, address):
+        PasswordResetRateLimit.objects.get_or_create(key=key, defaults={"window_start": now})
+        state = PasswordResetRateLimit.objects.select_for_update().get(key=key)
+        if now >= state.window_start + RESET_WINDOW:
+            state.window_start = now
+            state.requests = state.sends = state.failures = 0
+        states.append(state)
+    email_state, ip_state = states
+    blocked = (
+        email_state.requests >= 20 or email_state.failures >= 5
+        or (sending and email_state.sends >= 3)
+        or ip_state.requests >= 100
+    )
+    if not blocked:
+        email_state.requests += 1
+        ip_state.requests += 1
+        if sending:
+            email_state.sends += 1
+    for state in states:
+        state.save()
+    return email_state, blocked
+
+
+def reset_profile(email):
+    return UserProfile.objects.select_for_update().select_related("user").filter(
+        user__email__iexact=email, user__is_active=True,
+    ).first()
+
+
+def reset_code_valid(profile, email, otp):
+    return bool(
+        profile and profile.reset_otp and profile.reset_otp_expiry
+        and timezone.now() < profile.reset_otp_expiry
+        and constant_time_compare(profile.reset_otp, reset_digest("otp", email + ":" + otp))
+    )
+
+
+def reset_throttled():
+    return Response({"error": RESET_THROTTLED_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+
+class ForgotPasswordView(APIView):
     def post(self, request):
         serializer = ForgotPasswordSerializer(data=request.data)
-
-        if not serializer.is_valid():
-            return Response(
-                serializer.errors,
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
+        serializer.is_valid(raise_exception=True)
         email = serializer.validated_data["email"].strip().lower()
+        delivery = None
 
-        try:
-            user = User.objects.get(email__iexact=email)
-        except User.DoesNotExist:
-            return Response(
-                {"error": "No account found with this email"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        with transaction.atomic():
+            _, blocked = reset_rate_state(request, email, sending=True)
+            if blocked:
+                return reset_throttled()
+            profile = reset_profile(email)
+            if profile:
+                otp = f"{secrets.randbelow(1000000):06d}"
+                profile.reset_otp = reset_digest("otp", email + ":" + otp)
+                profile.reset_otp_expiry = timezone.now() + timedelta(minutes=10)
+                profile.is_reset_otp_verified = False
+                profile.save(update_fields=["reset_otp", "reset_otp_expiry", "is_reset_otp_verified"])
+                delivery = (profile.user.email, otp)
 
-        try:
-            profile = user.profile
-        except Exception as error:
-            logger.exception(
-                "User profile not found for password reset: %s",
-                email,
-            )
-            return Response(
-                {
-                    "error": "User profile could not be found.",
-                    "details": str(error),
-                },
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-        if profile.is_email_verified and not user.is_active:
-            return Response(
-                {
-                    "error": (
-                        "Your account has been suspended. "
-                        "Please contact support."
-                    ),
-                    "account_suspended": True,
-                },
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        otp = str(random.randint(100000, 999999))
-
-        profile.reset_otp = otp
-        profile.reset_otp_expiry = (
-            timezone.now() + timedelta(minutes=10)
-        )
-        profile.is_reset_otp_verified = False
-        profile.save()
-
-        try:
-            send_otp_email(
-                subject="AgriConnect Password Reset OTP",
-                message=(
-                    f"Your AgriConnect password reset OTP is {otp}. "
-                    "This OTP will expire in 10 minutes."
-                ),
-                recipient_email=user.email,
-            )
-        except Exception as error:
-            logger.exception(
-                "Password reset OTP could not be sent to %s",
-                user.email,
-            )
-            return Response(
-                {
-                    "error": "Password reset OTP could not be sent.",
-                    "details": str(error),
-                },
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
-        return Response(
-            {
-                "message": "Password reset OTP sent to your email",
-                "email": user.email,
-            },
-            status=status.HTTP_200_OK,
-        )
+        if delivery:
+            try:
+                send_otp_email(
+                    subject="AgriConnect Password Reset OTP",
+                    message=f"Your AgriConnect password reset OTP is {delivery[1]}. This OTP will expire in 10 minutes.",
+                    recipient_email=delivery[0],
+                    log_errors=False,
+                )
+            except Exception:
+                # Provider errors can contain message contents; do not log them.
+                logger.error("Password reset email delivery failed.")
+        return Response({"message": RESET_GENERIC_MESSAGE}, status=status.HTTP_200_OK)
 
 
 class VerifyResetOTPView(APIView):
-
     def post(self, request):
         serializer = VerifyResetOTPSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"].strip().lower()
+        otp = serializer.validated_data["otp"]
 
-        if serializer.is_valid():
-            email = serializer.validated_data["email"]
-            otp = serializer.validated_data["otp"]
-
-            try:
-                user = User.objects.get(email=email)
-            except User.DoesNotExist:
-                return Response(
-                    {"error": "Invalid email or OTP"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            profile = user.profile
-
-            if profile.reset_otp != otp:
-                return Response(
-                    {"error": "Invalid OTP"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            if profile.reset_otp_expiry is None or timezone.now() > profile.reset_otp_expiry:
-                return Response(
-                    {"error": "OTP has expired"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
+        with transaction.atomic():
+            rate, blocked = reset_rate_state(request, email)
+            if blocked:
+                return reset_throttled()
+            profile = reset_profile(email)
+            if not reset_code_valid(profile, email, otp):
+                rate.failures += 1
+                rate.save(update_fields=["failures"])
+                return Response({"error": RESET_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
             profile.is_reset_otp_verified = True
-            profile.save()
-
-            return Response(
-                {"message": "OTP verified successfully"},
-                status=status.HTTP_200_OK,
-            )
-
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            profile.save(update_fields=["is_reset_otp_verified"])
+        return Response({"message": "OTP verified successfully"}, status=status.HTTP_200_OK)
 
 
 class ResetPasswordView(APIView):
-
     def post(self, request):
         serializer = ResetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"].strip().lower()
+        otp = serializer.validated_data["otp"]
 
-        if serializer.is_valid():
-            email = serializer.validated_data["email"]
-            otp = serializer.validated_data["otp"]
-            new_password = serializer.validated_data["new_password"]
-
-            try:
-                user = User.objects.get(email=email)
-            except User.DoesNotExist:
-                return Response(
-                    {"error": "Invalid email or OTP"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            profile = user.profile
-
-            if profile.reset_otp != otp:
-                return Response(
-                    {"error": "Invalid OTP"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            if profile.reset_otp_expiry is None or timezone.now() > profile.reset_otp_expiry:
-                return Response(
-                    {"error": "OTP has expired"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            if not profile.is_reset_otp_verified:
-                return Response(
-                    {"error": "Please verify OTP first"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            user.set_password(new_password)
-            # Never reactivate a suspended account through password reset.
-            # Account activation is controlled by email verification or admin.
+        with transaction.atomic():
+            rate, blocked = reset_rate_state(request, email)
+            if blocked:
+                return reset_throttled()
+            profile = reset_profile(email)
+            if not reset_code_valid(profile, email, otp) or not profile.is_reset_otp_verified:
+                rate.failures += 1
+                rate.save(update_fields=["failures"])
+                return Response({"error": RESET_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+            user = profile.user
+            user.set_password(serializer.validated_data["new_password"])
             user.save(update_fields=["password"])
-
             profile.reset_otp = None
             profile.reset_otp_expiry = None
             profile.is_reset_otp_verified = False
-            profile.save()
-
-            return Response(
-                {"message": "Password reset successfully"},
-                status=status.HTTP_200_OK,
-            )
-
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            profile.save(update_fields=["reset_otp", "reset_otp_expiry", "is_reset_otp_verified"])
+        return Response({"message": "Password reset successfully"}, status=status.HTTP_200_OK)
 
 
 class ProfileView(APIView):

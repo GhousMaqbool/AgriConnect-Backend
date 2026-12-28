@@ -44,3 +44,19 @@ class AnalyticsAndReportTests(AdminAPITestCase):
 
     def test_invalid_report_date_returns_400(self):
         self.assertEqual(self.client.get("/api/admin/reports/summary/?date_from=nope").status_code, 400)
+
+    def test_summary_is_read_only_and_does_not_change_support_tickets(self):
+        from support.models import SupportTicket
+
+        ticket = SupportTicket.objects.create(user=self.admin, message="Help requested")
+        original = SupportTicket.objects.values().get(pk=ticket.pk)
+        url = "/api/admin/reports/summary/"
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("user_registrations", response.data)
+        self.assertIn("total_inquiries", response.data)
+        for field in ("results", "reported_by", "target_type", "target_name", "status"):
+            self.assertNotIn(field, response.data)
+        for method in (self.client.post, self.client.patch, self.client.delete):
+            self.assertEqual(method(url, {"status": "Reviewed"}, format="json").status_code, 405)
+        self.assertEqual(SupportTicket.objects.values().get(pk=ticket.pk), original)

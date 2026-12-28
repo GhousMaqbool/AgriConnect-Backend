@@ -51,10 +51,10 @@ class ConversationPairTests(TestCase):
 
     def test_second_accept_reuses_pair_conversation(self):
         first = self._inquiry()
-        second = self._inquiry()
         self.client.force_authenticate(user=self.farmer)
 
         first_response = self.client.patch(f'/api/inquiries/{first.id}/accept/')
+        second = self._inquiry()
         second_response = self.client.patch(f'/api/inquiries/{second.id}/accept/')
 
         self.assertEqual(first_response.status_code, 200)

@@ -1,3 +1,5 @@
+import logging
+
 import requests
 from decouple import config
 from django.core.cache import cache
@@ -5,6 +7,26 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework import status
+
+
+class _RedactWeatherURL(logging.Filter):
+    def filter(self, record):
+        # urllib3 debug and retry messages can contain the request target,
+        # including the provider's appid query parameter.
+        message = record.getMessage().lower()
+        if "appid=" in message or "appid%3d" in message:
+            record.msg = "HTTP request details withheld because they contain credentials"
+            record.args = ()
+            record.exc_info = None
+            record.exc_text = None
+            record.stack_info = None
+        return True
+
+
+for _logger_name in ("urllib3.connectionpool", "urllib3.util.retry", "urllib3.poolmanager"):
+    _logger = logging.getLogger(_logger_name)
+    if not any(isinstance(item, _RedactWeatherURL) for item in _logger.filters):
+        _logger.addFilter(_RedactWeatherURL())
 
 
 @api_view(["GET"])
@@ -15,7 +37,6 @@ def get_weather(request):
     longitude = request.GET.get("longitude")
 
     api_key = config("OPENWEATHER_API_KEY", default=None)
-    print("API KEY:", api_key)
 
     if not api_key:
         return Response(
@@ -129,12 +150,12 @@ def get_weather(request):
 
         return Response(response_data, status=status.HTTP_200_OK)
 
-    except requests.exceptions.RequestException as e:
+    except requests.exceptions.RequestException:
         return Response(
             {
                 "success": False,
                 "error": "Weather service unavailable",
-                "details": str(e),
+                "details": "Unable to retrieve weather data from the provider.",
             },
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )

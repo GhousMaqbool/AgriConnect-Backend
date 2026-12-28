@@ -26,7 +26,7 @@ class UserManagementTests(AdminAPITestCase):
         for query in ("role=seller", "is_active=maybe", "date_from=bad", "ordering=password"):
             self.assertEqual(self.client.get(f"/api/admin/users/?{query}").status_code, 400)
 
-    def test_self_disable_and_last_admin_disable_are_blocked(self):
+    def test_self_disable_and_inactive_admin_writes_are_blocked(self):
         self.assertEqual(
             self.client.patch(f"/api/admin/users/{self.admin.id}/status/", {"is_active": False}, format="json").status_code,
             400,
@@ -34,11 +34,12 @@ class UserManagementTests(AdminAPITestCase):
         other_admin = self.make_user("other-admin", role="admin", is_staff=True)
         self.admin.is_active = False
         self.admin.save()
-        self.client.force_authenticate(user=self.admin)
         self.assertEqual(
             self.client.patch(f"/api/admin/users/{other_admin.id}/status/", {"is_active": False}, format="json").status_code,
-            400,
+            401,
         )
+        other_admin.refresh_from_db()
+        self.assertTrue(other_admin.is_active)
 
     def test_status_update_only_changes_active(self):
         user = self.make_user("target")

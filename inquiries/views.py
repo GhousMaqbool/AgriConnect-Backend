@@ -1,6 +1,6 @@
 from decimal import Decimal, InvalidOperation
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
@@ -85,28 +85,33 @@ class InquiryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                crop = Crop.objects.select_for_update().filter(pk=crop.pk, status='active').first()
+                if crop is None:
+                    return Response({'error': 'Crop not found or not active.'}, status=status.HTTP_404_NOT_FOUND)
+                serializer = self.get_serializer(data=request.data)
+                serializer.is_valid(raise_exception=True)
+                inquiry = serializer.save(buyer=request.user, farmer=crop.farmer, crop=crop)
 
-        with transaction.atomic():
-            inquiry = serializer.save(
-                buyer=request.user,
-                farmer=crop.farmer,
-                crop=crop
-            )
-
-            buyer_name = get_user_display_name(request.user)
-
-            Notification.objects.create(
-                user=crop.farmer,
-                notification_type='inquiry',
-                related_id=inquiry.id,
-                title="New Inquiry Received",
-                message=(
-                    f"{buyer_name} sent an inquiry "
-                    f"for {crop.name}."
+                buyer_name = get_user_display_name(request.user)
+                Notification.objects.create(
+                    user=crop.farmer,
+                    notification_type='inquiry',
+                    related_id=inquiry.id,
+                    title="New Inquiry Received",
+                    message=(
+                        f"{buyer_name} sent an inquiry "
+                        f"for {crop.name}."
+                    )
                 )
-            )
+        except IntegrityError as error:
+            if getattr(getattr(error.__cause__, 'diag', None), 'constraint_name', None) == 'unique_pending_inquiry_buyer_crop':
+                return Response(
+                    {'crop': ['You already have a pending inquiry for this crop.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            raise
 
         return Response(
             {
@@ -122,30 +127,36 @@ class InquiryViewSet(viewsets.ModelViewSet):
         url_path='accept'
     )
     def accept_inquiry(self, request, pk=None):
-        inquiry = self.get_object()
-
-        if request.user != inquiry.farmer:
-            return Response(
-                {
-                    "error": (
-                        "Only the crop farmer can accept this inquiry."
-                    )
-                },
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        if inquiry.status != 'pending':
-            return Response(
-                {
-                    "error": (
-                        "Only pending inquiries can be accepted."
-                    )
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        self.get_object()
 
         with transaction.atomic():
-            crop = Crop.objects.select_for_update().get(pk=inquiry.crop_id)
+            inquiry = get_object_or_404(
+                self.get_queryset().select_related(None).select_for_update(), pk=pk,
+            )
+            if request.user.id != inquiry.farmer_id:
+                return Response(
+                    {"error": "Only the crop farmer can accept this inquiry."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if inquiry.status != 'pending':
+                return Response(
+                    {"error": "Only pending inquiries can be accepted."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if Order.objects.filter(inquiry=inquiry).exists():
+                return Response(
+                    {"error": "An order already exists for this inquiry."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            crop = get_object_or_404(
+                Crop.objects.select_for_update(), pk=inquiry.crop_id,
+            )
+            if crop.farmer_id != request.user.id:
+                return Response(
+                    {"error": "Only the crop farmer can accept this inquiry."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
             try:
                 available_quantity = Decimal(str(crop.quantity))
@@ -206,6 +217,7 @@ class InquiryViewSet(viewsets.ModelViewSet):
                 farmer=inquiry.farmer,
                 quantity=requested_quantity,
                 price_per_unit=inquiry.offered_price,
+                delivery_date=inquiry.delivery_date,
                 total_price=(
                     requested_quantity * inquiry.offered_price
                 ),
@@ -258,29 +270,22 @@ class InquiryViewSet(viewsets.ModelViewSet):
         url_path='reject'
     )
     def reject_inquiry(self, request, pk=None):
-        inquiry = self.get_object()
-
-        if request.user != inquiry.farmer:
-            return Response(
-                {
-                    "error": (
-                        "Only the crop farmer can reject this inquiry."
-                    )
-                },
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        if inquiry.status != 'pending':
-            return Response(
-                {
-                    "error": (
-                        "Only pending inquiries can be rejected."
-                    )
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        self.get_object()
 
         with transaction.atomic():
+            inquiry = get_object_or_404(
+                self.get_queryset().select_related(None).select_for_update(), pk=pk,
+            )
+            if request.user.id != inquiry.farmer_id:
+                return Response(
+                    {"error": "Only the crop farmer can reject this inquiry."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if inquiry.status != 'pending':
+                return Response(
+                    {"error": "Only pending inquiries can be rejected."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             inquiry.status = 'rejected'
             inquiry.save(
                 update_fields=[
@@ -563,6 +568,21 @@ class OrderStatusView(APIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
+            if status_value == 'completed':
+                inquiry = Inquiry.objects.select_for_update().get(pk=order.inquiry_id)
+                if (
+                    inquiry.status != 'accepted'
+                    or inquiry.buyer_id != order.buyer_id
+                    or inquiry.farmer_id != order.farmer_id
+                    or inquiry.crop_id != order.crop_id
+                ):
+                    return Response(
+                        {"error": "The linked inquiry is inconsistent with this order."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                inquiry.status = 'completed'
+                inquiry.save(update_fields=['status', 'updated_at'])
+
             _save_order_status(
                 order,
                 status_value,
@@ -570,17 +590,13 @@ class OrderStatusView(APIView):
                 note,
             )
 
-        serializer = OrderSerializer(
-            get_object_or_404(
-                _order_queryset().filter(
-                    Q(buyer=request.user) | Q(farmer=request.user)
-                ),
-                pk=order_id,
-            ),
-            context={'request': request},
-        )
+            # Snapshot this transition before another request can advance the order.
+            data = OrderSerializer(
+                _order_queryset().get(pk=order.pk),
+                context={'request': request},
+            ).data
 
-        return Response(serializer.data)
+        return Response(data)
 
 
 class OrderCancelView(APIView):

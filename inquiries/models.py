@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from django.db import models
+from decimal import Decimal
 
 from crops.models import Crop
 
@@ -62,6 +63,11 @@ class Inquiry(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        constraints = [
+            models.CheckConstraint(condition=models.Q(quantity_requested__isnull=False, quantity_requested__gt=0, quantity_requested__lte=Decimal('99999999.99')), name='inquiry_quantity_positive'),
+            models.CheckConstraint(condition=models.Q(offered_price__isnull=False, offered_price__gt=0, offered_price__lte=Decimal('99999999.99')), name='inquiry_price_positive'),
+            models.UniqueConstraint(fields=['buyer', 'crop'], condition=models.Q(status='pending'), name='unique_pending_inquiry_buyer_crop'),
+        ]
 
     def __str__(self):
         return (

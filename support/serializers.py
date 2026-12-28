@@ -47,12 +47,5 @@ class SupportTicketSerializer(serializers.ModelSerializer):
         return getattr(user, "email", str(user))
 
     def get_user_role(self, obj):
-        user = obj.user
-
-        # Existing project user model ke possible role fields
-        role = getattr(user, "role", None)
-
-        if role:
-            return str(role)
-
-        return None
+        profile = getattr(obj.user, "profile", None)
+        return profile.role if profile is not None else None

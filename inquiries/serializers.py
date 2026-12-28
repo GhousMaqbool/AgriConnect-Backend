@@ -131,7 +131,7 @@ class InquirySerializer(serializers.ModelSerializer):
         ).values_list('id', flat=True).first()
 
     def get_can_chat(self, obj):
-        if obj.status != 'accepted':
+        if obj.status not in {'accepted', 'completed'}:
             return False
 
         return self.get_conversation_id(obj) is not None
@@ -239,6 +239,7 @@ class OrderSerializer(serializers.ModelSerializer):
     buyer = serializers.SerializerMethodField()
     farmer = serializers.SerializerMethodField()
     inquiry_id = serializers.IntegerField(source='inquiry.id', read_only=True)
+    inquiry_status = serializers.CharField(source='inquiry.status', read_only=True)
     history = OrderStatusHistorySerializer(many=True, read_only=True)
 
     class Meta:
@@ -256,6 +257,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'buyer',
             'farmer',
             'inquiry_id',
+            'inquiry_status',
             'created_at',
             'history',
         ]

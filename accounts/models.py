@@ -39,7 +39,7 @@ class UserProfile(models.Model):
 
     # Forgot password OTP
     reset_otp = models.CharField(
-        max_length=6,
+        max_length=64,
         blank=True,
         null=True,
     )
@@ -55,7 +55,8 @@ class UserProfile(models.Model):
 
     # Email verification OTP
     email_otp = models.CharField(
-        max_length=6,
+        max_length=128,
+        editable=False,
         blank=True,
         null=True,
     )
@@ -77,3 +78,18 @@ class UserProfile(models.Model):
         )
 
         return f"{display_name} - {self.role}"
+
+
+class PasswordResetRateLimit(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    window_start = models.DateTimeField()
+    requests = models.PositiveIntegerField(default=0)
+    sends = models.PositiveIntegerField(default=0)
+    failures = models.PositiveIntegerField(default=0)
+
+
+class EmailVerificationLimit(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    window_start = models.DateTimeField()
+    sends = models.PositiveIntegerField(default=0)
+    attempts = models.PositiveIntegerField(default=0)

@@ -18,6 +18,14 @@ class CropManagementTests(AdminAPITestCase):
 
     def test_status_update_and_invalid_status(self):
         crop = self.make_crop(self.farmer)
+        url = f"/api/admin/crops/{crop.id}/status/"
+        self.assertEqual(self.client.patch(url, {"status": "sold_out"}, format="json").status_code, 400)
+        crop.refresh_from_db()
+        self.assertEqual(crop.status, "active")
+        # A sold-out status is only valid for a zero-stock listing (M-07).
+        crop = self.make_crop(self.farmer, name="Empty", status="draft")
+        crop.quantity = 0
+        crop.save(update_fields=["quantity"])
         response = self.client.patch(f"/api/admin/crops/{crop.id}/status/", {"status": "sold_out"}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["status"], "sold_out")
