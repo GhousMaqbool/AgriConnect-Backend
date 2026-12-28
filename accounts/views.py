@@ -34,6 +34,7 @@ from .serializers import (
     UserProfileSerializer,
 )
 from .models import PasswordResetRateLimit, UserProfile
+from .throttling import LoginThrottle, GoogleLoginThrottle
 from .verification import issue_code, limit_verification, locked_limit, pending_profile, verify_code
 
 
@@ -240,6 +241,7 @@ class VerifyEmailOTPView(APIView):
 
 
 class LoginView(APIView):
+    throttle_classes = [LoginThrottle]
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
@@ -342,6 +344,7 @@ class LoginView(APIView):
 
 
 class GoogleLoginView(APIView):
+    throttle_classes = [GoogleLoginThrottle]
 
     def post(self, request):
         serializer = GoogleLoginSerializer(data=request.data)

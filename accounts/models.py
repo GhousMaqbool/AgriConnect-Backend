@@ -93,3 +93,10 @@ class EmailVerificationLimit(models.Model):
     window_start = models.DateTimeField()
     sends = models.PositiveIntegerField(default=0)
     attempts = models.PositiveIntegerField(default=0)
+
+
+class LoginRateLimit(models.Model):
+    # Keyed hashes only: never store credentials or raw email/IP in counters.
+    key = models.CharField(max_length=64, primary_key=True)
+    window_start = models.DateTimeField(db_index=True)
+    requests = models.PositiveIntegerField(default=0)

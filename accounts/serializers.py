@@ -1,5 +1,7 @@
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from rest_framework import serializers
 
 from .models import UserProfile
@@ -16,10 +18,12 @@ class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=254)
     password = serializers.CharField(
         write_only=True,
+        trim_whitespace=False,
         min_length=6,
     )
     password2 = serializers.CharField(
         write_only=True,
+        trim_whitespace=False,
         min_length=6,
     )
     role = serializers.ChoiceField(
@@ -43,6 +47,14 @@ class RegisterSerializer(serializers.Serializer):
 
         clean_email = data["email"].strip().lower()
         data["email"] = clean_email
+        candidate = User(
+            username=clean_email.split("@")[0], email=clean_email,
+            first_name=data["username"],
+        )
+        try:
+            validate_password(data["password"], candidate)
+        except ValidationError as error:
+            raise serializers.ValidationError({"password": error.messages})
         return data
 
     def create(self, validated_data):

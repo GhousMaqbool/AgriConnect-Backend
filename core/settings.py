@@ -292,6 +292,12 @@ CORS_ALLOW_ALL_ORIGINS = True
 # DJANGO REST FRAMEWORK
 # =========================================================
 
+# Set only after verifying the trusted proxy chain. Zero ignores forwarded
+# headers; client-supplied X-Forwarded-For must never define a throttle identity.
+AUTH_TRUSTED_PROXY_HOPS = config("AUTH_TRUSTED_PROXY_HOPS", default=0, cast=int)
+# Login-only, shared database counters. Other APIs keep their existing policy.
+AUTH_LOGIN_THROTTLE_RATES = {"account": (10, 900), "ip": (100, 900)}
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         (

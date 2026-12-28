@@ -10,6 +10,7 @@ from django.utils.crypto import salted_hmac
 from rest_framework.exceptions import Throttled
 
 from .models import EmailVerificationLimit, UserProfile
+from .throttling import client_ip
 
 
 def locked_limit(scope, identity):
@@ -25,7 +26,7 @@ def locked_limit(scope, identity):
 def limit_verification(request, email, *, sending):
     # Always lock in this order. Resending never clears the verification budget.
     for scope, identity, max_sends, max_attempts in (
-        ("ip", request.META.get("REMOTE_ADDR") or "unknown", 30, 100),
+        ("ip", client_ip(request), 30, 100),
         ("email", email, 3, 5),
     ):
         limit = locked_limit(scope, identity)
@@ -34,7 +35,10 @@ def limit_verification(request, email, *, sending):
             limit.window_start = now
             limit.sends = limit.attempts = 0
         if limit.attempts >= max_attempts or (sending and limit.sends >= max_sends):
-            raise Throttled(detail="Too many verification requests. Please try again later.")
+            raise Throttled(
+                wait=(limit.window_start + timedelta(hours=1) - now).total_seconds(),
+                detail="Too many verification requests. Please try again later.",
+            )
         if sending:
             limit.sends += 1
         else:
