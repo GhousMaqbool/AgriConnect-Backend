@@ -543,6 +543,42 @@ def reset_throttled():
     return Response({"error": RESET_THROTTLED_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
 
+def deliver_password_reset_code(email, otp):
+    """Reuse signup's transport; record only safe reset-delivery diagnostics."""
+    try:
+        result = send_otp_email(
+            subject="AgriConnect Password Reset OTP",
+            message=f"Your AgriConnect password reset OTP is {otp}. This OTP will expire in 10 minutes.",
+            recipient_email=email,
+            log_errors=False,
+        )
+    except Exception as error:
+        # Do not log exception text, response bodies, recipients or credentials.
+        http_status = None
+        if isinstance(error, requests.Timeout):
+            reason = "timeout"
+        elif isinstance(error, requests.ConnectionError):
+            reason = "connection"
+        elif isinstance(error, requests.HTTPError):
+            reason = "provider_rejected"
+            candidate = getattr(error.response, "status_code", None)
+            if isinstance(candidate, int) and 100 <= candidate <= 599:
+                http_status = candidate
+        elif not settings.BREVO_API_KEY:
+            reason = "missing_configuration"
+        else:
+            reason = "unexpected_response"
+        logger.error("Password reset email delivery failed: reason=%s status=%s.", reason, http_status)
+        return False
+    if not isinstance(result, dict) or not isinstance(result.get("messageId"), str) or not result["messageId"].strip():
+        logger.error("Password reset email delivery failed: reason=missing_message_id.")
+        return False
+    # Provider acceptance is not proof of inbox delivery. Do not log messageId:
+    # it can contain provider-controlled identifying information.
+    logger.info("Password reset email accepted by provider.")
+    return True
+
+
 class ForgotPasswordView(APIView):
     def post(self, request):
         serializer = ForgotPasswordSerializer(data=request.data)
@@ -564,16 +600,11 @@ class ForgotPasswordView(APIView):
                 delivery = (profile.user.email, otp)
 
         if delivery:
-            try:
-                send_otp_email(
-                    subject="AgriConnect Password Reset OTP",
-                    message=f"Your AgriConnect password reset OTP is {delivery[1]}. This OTP will expire in 10 minutes.",
-                    recipient_email=delivery[0],
-                    log_errors=False,
-                )
-            except Exception:
-                # Provider errors can contain message contents; do not log them.
-                logger.error("Password reset email delivery failed.")
+            deliver_password_reset_code(*delivery)
+        else:
+            logger.info("Password reset request skipped: no eligible active account.")
+        # Keep the same acknowledgement for unknown, inactive and eligible
+        # accounts, including delivery failures; never expose account existence.
         return Response({"message": RESET_GENERIC_MESSAGE}, status=status.HTTP_200_OK)
 
 

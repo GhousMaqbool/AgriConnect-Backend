@@ -186,7 +186,7 @@ class PasswordResetSecurityTests(TestCase):
         )
 
     def request_code(self, email=None):
-        with patch('accounts.views.send_otp_email') as send, patch(
+        with patch('accounts.views.send_otp_email', return_value={'messageId': 'test-message'}) as send, patch(
             'accounts.views.secrets.randbelow', return_value=123456,
         ):
             response = self.client.post('/api/forgot-password/', {
