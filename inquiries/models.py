@@ -170,6 +170,9 @@ class Review(models.Model):
 
     class Meta:
         ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['farmer'], include=['rating'], condition=models.Q(is_hidden=False), name='review_visible_farmer_idx'),
+        ]
         constraints = [
             models.CheckConstraint(condition=models.Q(rating__gte=1, rating__lte=5), name='review_rating_range'),
         ]

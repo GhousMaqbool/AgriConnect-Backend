@@ -14,6 +14,7 @@ from rest_framework.decorators import action
 from .models import Crop
 from .serializers import CropSerializer
 from inquiries.ratings import with_farmer_ratings
+from .marketplace import MarketplacePagination, MarketplaceParamsSerializer, marketplace_queryset
 
 
 class CropViewSet(viewsets.ModelViewSet):
@@ -157,23 +158,9 @@ class CropViewSet(viewsets.ModelViewSet):
         url_path="marketplace",
     )
     def marketplace(self, request):
-        crops = with_farmer_ratings(Crop.objects.select_related('farmer').filter(
-            status="active",
-        ).order_by(
-            "-created_at",
-        ), 'farmer_id')
-
-        serializer = self.get_serializer(
-            crops,
-            many=True,
-        )
-
-        return Response(
-            {
-                "message": (
-                    "Marketplace crops fetched successfully"
-                ),
-                "data": serializer.data,
-            },
-            status=status.HTTP_200_OK,
-        )
+        # Preserve explicit blank values for validation instead of HTML-form omission rules.
+        params = MarketplaceParamsSerializer(data=request.query_params.dict())
+        params.is_valid(raise_exception=True)
+        paginator = MarketplacePagination(params.validated_data)
+        page = paginator.paginate_queryset(marketplace_queryset(params.validated_data), request, view=self)
+        return paginator.get_paginated_response(self.get_serializer(page, many=True).data)

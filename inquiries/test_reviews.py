@@ -290,7 +290,7 @@ class ReviewAPITests(ReviewFixtures, TestCase):
             profile = self.client.get('/api/profile/').data
             profile_update = self.client.put('/api/profile/', {'phone': '123'}).data['data']
             detail = self.client.get(f'/api/crops/{self.crop.pk}/').data
-            marketplace = self.client.get('/api/crops/marketplace/').data['data'][0]
+            marketplace = self.client.get('/api/crops/marketplace/').data['results'][0]
             self.client.force_authenticate(self.buyer)
             added = self.client.post('/api/crops/favourites/', {'crop_id': self.crop.pk}).data['crop']
             favourite = self.client.get('/api/crops/favourites/').data['results'][0]['crop']

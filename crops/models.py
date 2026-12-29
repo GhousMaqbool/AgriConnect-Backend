@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
+from django.db.models.functions import Upper
 from decimal import Decimal
 from PIL import Image, UnidentifiedImageError
 
@@ -76,6 +77,13 @@ class Crop(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            models.Index(Upper('category'), name='crop_market_category_idx', condition=models.Q(status='active', quantity__gt=0)),
+            models.Index(Upper('farm_location'), name='crop_market_city_idx', condition=models.Q(status='active', quantity__gt=0)),
+            models.Index(fields=['price_per_unit', 'id'], name='crop_market_price_idx', condition=models.Q(status='active', quantity__gt=0)),
+            models.Index(fields=['-created_at', '-id'], name='crop_market_created_idx', condition=models.Q(status='active', quantity__gt=0)),
+            models.Index(fields=['estimated_harvest_date'], name='crop_market_harvest_idx', condition=models.Q(status='active', quantity__gt=0)),
+        ]
         constraints = [
             models.CheckConstraint(condition=models.Q(price_per_unit__gt=0, price_per_unit__lte=Decimal('99999999.99')), name='crop_price_positive'),
             models.CheckConstraint(condition=models.Q(quantity__gte=0, quantity__lte=Decimal('99999999.99')), name='crop_quantity_nonnegative'),
