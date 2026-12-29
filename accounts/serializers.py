@@ -132,6 +132,8 @@ class VerifyEmailOTPSerializer(VerificationEmailSerializer):
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
+    avg_rating = serializers.FloatField(read_only=True, default=None)
+    rating_count = serializers.IntegerField(read_only=True, default=0)
     full_name = serializers.CharField(
         source="user.first_name",
         required=False,
@@ -166,6 +168,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "profile_image",
             "is_verified",
             "date_joined",
+            "avg_rating",
+            "rating_count",
         ]
         read_only_fields = [
             "id",

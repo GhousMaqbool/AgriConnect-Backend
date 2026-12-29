@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, serializers, status
 from rest_framework.pagination import PageNumberPagination
@@ -7,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.session_views import session_user_allowed
+from inquiries.ratings import with_farmer_ratings
 
 from .models import Crop, FavouriteCrop
 from .serializers import CropSerializer
@@ -55,7 +57,9 @@ class FavouriteCropListCreateView(generics.ListCreateAPIView):
         # Keep saved sold-out crops visible, but never expose draft listings.
         return FavouriteCrop.objects.filter(
             buyer=self.request.user, crop__status__in=['active', 'sold_out'],
-        ).select_related('crop', 'crop__farmer')
+        ).prefetch_related(Prefetch(
+            'crop', queryset=with_farmer_ratings(Crop.objects.select_related('farmer'), 'farmer_id'),
+        ))
 
     def post(self, request, *args, **kwargs):
         serializer = AddFavouriteSerializer(data=request.data)
@@ -63,12 +67,13 @@ class FavouriteCropListCreateView(generics.ListCreateAPIView):
         with transaction.atomic():
             # Coordinate with crop updates/deletion and simultaneous favourites.
             crop = get_object_or_404(
-                Crop.objects.select_for_update(),
+                with_farmer_ratings(Crop.objects.select_related('farmer'), 'farmer_id').select_for_update(of=('self',)),
                 pk=serializer.validated_data['crop_id'], status='active',
             )
             favourite, created = FavouriteCrop.objects.get_or_create(
                 buyer=request.user, crop=crop,
             )
+            favourite.crop = crop
             data = self.get_serializer(favourite).data
         return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 

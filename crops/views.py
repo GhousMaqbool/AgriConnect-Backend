@@ -13,6 +13,7 @@ from rest_framework.decorators import action
 
 from .models import Crop
 from .serializers import CropSerializer
+from inquiries.ratings import with_farmer_ratings
 
 
 class CropViewSet(viewsets.ModelViewSet):
@@ -31,8 +32,8 @@ class CropViewSet(viewsets.ModelViewSet):
             hasattr(user, "profile")
             and user.profile.role == "farmer"
         ):
-            return Crop.objects.filter(
-                farmer=user,
+            return with_farmer_ratings(
+                Crop.objects.filter(farmer=user).select_related('farmer'), 'farmer_id',
             )
 
         return Crop.objects.none()
@@ -60,6 +61,7 @@ class CropViewSet(viewsets.ModelViewSet):
         serializer.save(
             farmer=request.user,
         )
+        serializer.instance = self.get_queryset().get(pk=serializer.instance.pk)
 
         return Response(
             {
@@ -89,7 +91,7 @@ class CropViewSet(viewsets.ModelViewSet):
         self.get_object()
         with transaction.atomic():
             instance = get_object_or_404(
-                self.get_queryset().select_for_update(), pk=kwargs['pk'],
+                self.get_queryset().select_for_update(of=('self',)), pk=kwargs['pk'],
             )
             serializer = self.get_serializer(instance, data=request.data, partial=partial)
             serializer.is_valid(raise_exception=True)
@@ -119,7 +121,7 @@ class CropViewSet(viewsets.ModelViewSet):
             # Lock the crop while checking its history so an inquiry or order
             # cannot be added between the check and deletion.
             crop = get_object_or_404(
-                self.get_queryset().select_for_update(),
+                self.get_queryset().select_for_update(of=('self',)),
                 pk=kwargs["pk"],
             )
 
@@ -155,11 +157,11 @@ class CropViewSet(viewsets.ModelViewSet):
         url_path="marketplace",
     )
     def marketplace(self, request):
-        crops = Crop.objects.filter(
+        crops = with_farmer_ratings(Crop.objects.select_related('farmer').filter(
             status="active",
         ).order_by(
             "-created_at",
-        )
+        ), 'farmer_id')
 
         serializer = self.get_serializer(
             crops,

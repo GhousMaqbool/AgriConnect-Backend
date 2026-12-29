@@ -4,6 +4,8 @@ from .models import Crop
 
 
 class CropSerializer(serializers.ModelSerializer):
+    avg_rating = serializers.FloatField(read_only=True, default=None)
+    rating_count = serializers.IntegerField(read_only=True, default=0)
     farmer_name = serializers.SerializerMethodField()
     image_url = serializers.SerializerMethodField()
 
@@ -14,6 +16,8 @@ class CropSerializer(serializers.ModelSerializer):
             "id",
             "farmer",
             "farmer_name",
+            "avg_rating",
+            "rating_count",
 
             "name",
             "category",

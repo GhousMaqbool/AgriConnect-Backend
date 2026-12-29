@@ -25,6 +25,7 @@ urlpatterns = [
 
     # Order APIs
     path("api/orders/", include("inquiries.order_urls")),
+    path("api/", include("inquiries.review_urls")),
 
     # Notification APIs
     path(

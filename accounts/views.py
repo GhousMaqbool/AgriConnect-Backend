@@ -658,8 +658,14 @@ class ResetPasswordView(APIView):
 class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
 
+    def get_profile(self, user):
+        from inquiries.ratings import with_farmer_ratings
+        return with_farmer_ratings(
+            UserProfile.objects.select_related('user'), 'user_id',
+        ).get(user=user)
+
     def get(self, request):
-        serializer = UserProfileSerializer(request.user.profile)
+        serializer = UserProfileSerializer(self.get_profile(request.user))
 
         return Response(
             serializer.data,
@@ -667,7 +673,7 @@ class ProfileView(APIView):
         )
 
     def put(self, request):
-        profile = request.user.profile
+        profile = self.get_profile(request.user)
 
         serializer = UserProfileSerializer(
             profile,

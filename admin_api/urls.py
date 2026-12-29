@@ -1,4 +1,5 @@
 from django.urls import path
+from inquiries.review_views import ReviewHideView
 
 from .views import (
     AdminOrderListView,
@@ -20,6 +21,7 @@ from .views import (
 
 
 urlpatterns = [
+    path('reviews/<int:review_id>/hide/', ReviewHideView.as_view(), name='admin-review-hide'),
     path(
         "profile/",
         AdminProfileView.as_view(),

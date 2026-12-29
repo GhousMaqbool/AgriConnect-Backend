@@ -1,4 +1,5 @@
 from django.urls import path
+from .review_views import OrderReviewView
 
 from .views import (
     OrderCancelView,
@@ -9,6 +10,7 @@ from .views import (
 
 
 urlpatterns = [
+    path('<int:order_id>/review/', OrderReviewView.as_view(), name='order-review'),
     path('', OrderListView.as_view(), name='order-list'),
     path('<int:order_id>/', OrderDetailView.as_view(), name='order-detail'),
     path(
