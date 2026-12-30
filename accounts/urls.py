@@ -4,6 +4,7 @@ from rest_framework_simplejwt.views import TokenBlacklistView
 
 from .session_views import SessionRefreshView, SessionView
 from .password_change import PasswordChangeView
+from .public_farmer import FarmerPublicCropsView, FarmerPublicProfileView
 
 from .views import (
     RegisterView,
@@ -18,6 +19,8 @@ from .views import (
 )
 
 urlpatterns = [
+    path('farmers/<int:farmer_id>/', FarmerPublicProfileView.as_view(), name='farmer-public-profile'),
+    path('farmers/<int:farmer_id>/crops/', FarmerPublicCropsView.as_view(), name='farmer-public-crops'),
     path("change-password/", PasswordChangeView.as_view(), name="change-password"),
     path("token/refresh/", SessionRefreshView.as_view(), name="token-refresh"),
     path("logout/", TokenBlacklistView.as_view(), name="session-logout"),

@@ -58,7 +58,7 @@ class FavouriteCropListCreateView(generics.ListCreateAPIView):
         return FavouriteCrop.objects.filter(
             buyer=self.request.user, crop__status__in=['active', 'sold_out'],
         ).prefetch_related(Prefetch(
-            'crop', queryset=with_farmer_ratings(Crop.objects.select_related('farmer'), 'farmer_id'),
+            'crop', queryset=with_farmer_ratings(Crop.objects.select_related('farmer').prefetch_related('images'), 'farmer_id'),
         ))
 
     def post(self, request, *args, **kwargs):

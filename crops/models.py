@@ -6,8 +6,12 @@ from django.db.models.functions import Upper
 from decimal import Decimal
 from PIL import Image, UnidentifiedImageError
 
+MAX_CROP_PHOTOS = 5
+
 
 def validate_crop_image(image):
+    if not image.size:
+        raise ValidationError('Image must not be empty.')
     if image.size > 5 * 1024 * 1024:
         raise ValidationError('Image must be at most 5 MB.')
     try:
@@ -16,6 +20,10 @@ def validate_crop_image(image):
             if content.format not in {'JPEG', 'PNG', 'WEBP'}:
                 raise ValidationError('Upload a JPEG, PNG, or WebP image.')
             content.verify()
+        # verify() checks structure; decoding also catches truncated pixel data.
+        image.seek(0)
+        with Image.open(image) as content:
+            content.load()
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         raise ValidationError('Upload a valid JPEG, PNG, or WebP image.')
     finally:
@@ -95,6 +103,8 @@ class Crop(models.Model):
 
     def clean(self):
         super().clean()
+        if self.pk and self.image and self.images.count() >= MAX_CROP_PHOTOS:
+            raise ValidationError({'image': 'A crop can have at most 5 photos, including the cover.'})
         if self.quantity is not None:
             if self.status == 'active' and self.quantity <= 0:
                 raise ValidationError({'status': 'Active crops must have positive stock.'})
@@ -103,6 +113,16 @@ class Crop(models.Model):
 
     def __str__(self):
         return f"{self.name} - {self.farmer.username}"
+
+
+class CropImage(models.Model):
+    crop = models.ForeignKey(Crop, on_delete=models.CASCADE, related_name='images')
+    image = models.ImageField(upload_to='crops/', validators=[validate_crop_image])
+    position = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['position', 'id']
 
 
 class FavouriteCrop(models.Model):

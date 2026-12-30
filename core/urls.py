@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from inquiries.views import FarmerDashboardStatsView
+from inquiries.sales_summary import FarmerSalesSummaryView
 
 
 urlpatterns = [
@@ -14,6 +15,7 @@ urlpatterns = [
 
     # Crop APIs
     path("api/crops/", include("crops.urls")),
+    path("api/farmer/sales-summary/", FarmerSalesSummaryView.as_view(), name="farmer-sales-summary"),
 
     path(
         "api/farmer/dashboard-stats/",

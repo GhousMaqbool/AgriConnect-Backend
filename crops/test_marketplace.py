@@ -271,8 +271,8 @@ class MarketplaceTests(TestCase):
             self.review(crop, 3)
         with CaptureQueriesContext(connection) as second:
             result = self.response(page_size=50, min_rating=1)
-        self.assertEqual(len(first), 2)
-        self.assertEqual(len(second), 2)
+        self.assertEqual(len(first), 3)
+        self.assertEqual(len(second), 3)
         self.assertEqual(result['count'], 13)
 
     def test_postgresql_migration_creates_expected_partial_indexes(self):

@@ -12,7 +12,8 @@ from rest_framework.parsers import (
 from rest_framework.decorators import action
 
 from .models import Crop
-from .serializers import CropSerializer
+from .serializers import CropSerializer, ExtraImagesSerializer
+from .images import add_extra_images, image_write
 from inquiries.ratings import with_farmer_ratings
 from .marketplace import MarketplacePagination, MarketplaceParamsSerializer, marketplace_queryset
 
@@ -34,7 +35,7 @@ class CropViewSet(viewsets.ModelViewSet):
             and user.profile.role == "farmer"
         ):
             return with_farmer_ratings(
-                Crop.objects.filter(farmer=user).select_related('farmer'), 'farmer_id',
+                Crop.objects.filter(farmer=user).select_related('farmer').prefetch_related('images'), 'farmer_id',
             )
 
         return Crop.objects.none()
@@ -59,15 +60,16 @@ class CropViewSet(viewsets.ModelViewSet):
             raise_exception=True,
         )
 
-        serializer.save(
-            farmer=request.user,
-        )
-        serializer.instance = self.get_queryset().get(pk=serializer.instance.pk)
+        with image_write() as upload:
+            serializer.context['image_upload'] = upload
+            serializer.save(farmer=request.user)
+            serializer.instance = self.get_queryset().get(pk=serializer.instance.pk)
+            data = serializer.data
 
         return Response(
             {
                 "message": "Crop added successfully",
-                "data": serializer.data,
+                "data": data,
             },
             status=status.HTTP_201_CREATED,
         )
@@ -90,21 +92,45 @@ class CropViewSet(viewsets.ModelViewSet):
         )
 
         self.get_object()
-        with transaction.atomic():
+        with image_write() as upload:
             instance = get_object_or_404(
                 self.get_queryset().select_for_update(of=('self',)), pk=kwargs['pk'],
             )
             serializer = self.get_serializer(instance, data=request.data, partial=partial)
             serializer.is_valid(raise_exception=True)
+            serializer.context['image_upload'] = upload
             serializer.save()
+            data = serializer.data
 
         return Response(
             {
                 "message": "Crop updated successfully",
-                "data": serializer.data,
+                "data": data,
             },
             status=status.HTTP_200_OK,
         )
+
+    @action(detail=True, methods=['post'], url_path='images')
+    def images(self, request, pk=None):
+        with image_write() as upload:
+            crop = get_object_or_404(
+                self.get_queryset().select_for_update(of=('self',)), pk=pk,
+            )
+            serializer = ExtraImagesSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            add_extra_images(crop, serializer.validated_data['extra_images'], upload)
+            data = self.get_serializer(crop).data
+        return Response({'message': 'Photos added successfully', 'data': data}, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['delete'], url_path=r'images/(?P<image_id>[0-9]+)')
+    def delete_image(self, request, pk=None, image_id=None):
+        with transaction.atomic():
+            crop = get_object_or_404(
+                self.get_queryset().select_for_update(of=('self',)), pk=pk,
+            )
+            photo = get_object_or_404(crop.images, pk=image_id)
+            photo.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def destroy(self, request, *args, **kwargs):
         if (

@@ -321,8 +321,8 @@ class ReviewAPITests(ReviewFixtures, TestCase):
         for number in range(5):
             farmer = self.make_user(f'farmer-{number}', 'farmer')
             Crop.objects.create(farmer=farmer, name='Crop', category='grains', quantity=1, price_per_unit=1, farm_location='Farm')
-        with self.assertNumQueries(1):
-            crops = CropSerializer(with_farmer_ratings(Crop.objects.select_related('farmer'), 'farmer_id'), many=True).data
+        with self.assertNumQueries(2):
+            crops = CropSerializer(with_farmer_ratings(Crop.objects.select_related('farmer').prefetch_related('images'), 'farmer_id'), many=True).data
         self.assertEqual(len(crops), 6)
         with self.assertNumQueries(1):
             profiles = UserProfileSerializer(with_farmer_ratings(UserProfile.objects.select_related('user'), 'user_id'), many=True).data

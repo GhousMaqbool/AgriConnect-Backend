@@ -63,7 +63,7 @@ def user_queryset():
 
 
 def crop_queryset():
-    return Crop.objects.select_related("farmer", "farmer__profile").annotate(
+    return Crop.objects.select_related("farmer", "farmer__profile").prefetch_related('images').annotate(
         inquiry_count=Count("inquiries", distinct=True),
         pending_inquiry_count=Count("inquiries", filter=Q(inquiries__status="pending"), distinct=True),
         accepted_inquiry_count=Count("inquiries", filter=Q(inquiries__status="accepted"), distinct=True),

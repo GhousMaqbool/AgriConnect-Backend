@@ -3,6 +3,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from crops.models import Crop
+from crops.serializers import CropImagesField
 
 
 class AdminProfileSerializer(serializers.Serializer):
@@ -148,6 +149,7 @@ class AdminCropSummarySerializer(serializers.Serializer):
 
 
 class AdminCropSerializer(serializers.ModelSerializer):
+    images = CropImagesField(source='*', read_only=True)
     farmer = AdminUserSummarySerializer(read_only=True)
     inquiry_count = serializers.IntegerField(read_only=True, default=0)
     pending_inquiry_count = serializers.IntegerField(read_only=True, default=0)
@@ -160,7 +162,7 @@ class AdminCropSerializer(serializers.ModelSerializer):
         fields = [
             "id", "farmer", "name", "category", "description", "quantity",
             "unit", "price_per_unit", "farm_location", "estimated_harvest_date",
-            "image", "status", "is_organic", "is_delivery_available",
+            "image", "images", "status", "is_organic", "is_delivery_available",
             "is_premium_grade", "created_at", "updated_at", "inquiry_count",
             "pending_inquiry_count", "accepted_inquiry_count",
             "rejected_inquiry_count", "completed_inquiry_count",

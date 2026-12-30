@@ -70,7 +70,7 @@ class MarketplacePagination(PageNumberPagination):
 
 def marketplace_queryset(params):
     crops = with_farmer_ratings(
-        Crop.objects.select_related('farmer').filter(status='active', quantity__gt=0), 'farmer_id',
+        Crop.objects.select_related('farmer').prefetch_related('images').filter(status='active', quantity__gt=0), 'farmer_id',
     )
     if params.get('search'):
         search = params['search']
