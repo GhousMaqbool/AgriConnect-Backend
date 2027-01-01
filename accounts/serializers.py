@@ -103,20 +103,21 @@ class GoogleLoginSerializer(serializers.Serializer):
 
 
 class ForgotPasswordSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    email = serializers.EmailField(max_length=254)
 
 
 class VerifyResetOTPSerializer(serializers.Serializer):
-    email = serializers.EmailField()
-    otp = serializers.CharField(max_length=6)
+    email = serializers.EmailField(max_length=254)
+    otp = serializers.RegexField(r"^[0-9]{6}\Z", write_only=True, trim_whitespace=False)
 
 
 class ResetPasswordSerializer(serializers.Serializer):
-    email = serializers.EmailField()
-    otp = serializers.CharField(max_length=6)
+    email = serializers.EmailField(max_length=254)
+    reset_token = serializers.CharField(write_only=True, max_length=128, trim_whitespace=False)
     new_password = serializers.CharField(
-        min_length=6,
         write_only=True,
+        max_length=128,
+        trim_whitespace=False,
     )
 
 

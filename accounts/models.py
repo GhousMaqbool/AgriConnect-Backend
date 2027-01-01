@@ -53,6 +53,10 @@ class UserProfile(models.Model):
         default=False,
     )
 
+    reset_otp_attempts = models.PositiveSmallIntegerField(default=0)
+    reset_token_hash = models.CharField(max_length=64, blank=True, null=True, editable=False)
+    reset_token_expiry = models.DateTimeField(blank=True, null=True, editable=False)
+
     # Email verification OTP
     email_otp = models.CharField(
         max_length=128,
@@ -86,6 +90,8 @@ class PasswordResetRateLimit(models.Model):
     requests = models.PositiveIntegerField(default=0)
     sends = models.PositiveIntegerField(default=0)
     failures = models.PositiveIntegerField(default=0)
+    # At most five accepted request timestamps, for a rolling one-hour window.
+    send_times = models.JSONField(default=list)
 
 
 class EmailVerificationLimit(models.Model):

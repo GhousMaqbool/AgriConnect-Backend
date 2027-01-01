@@ -60,8 +60,13 @@ class PasswordChangeView(APIView):
             # Invalidate any in-progress M-04 reset challenge as credentials changed.
             profile = user.profile
             profile.reset_otp = profile.reset_otp_expiry = None
+            profile.reset_token_hash = profile.reset_token_expiry = None
+            profile.reset_otp_attempts = 0
             profile.is_reset_otp_verified = False
-            profile.save(update_fields=["reset_otp", "reset_otp_expiry", "is_reset_otp_verified"])
+            profile.save(update_fields=[
+                "reset_otp", "reset_otp_expiry", "is_reset_otp_verified",
+                "reset_token_hash", "reset_token_expiry", "reset_otp_attempts",
+            ])
             tokens = OutstandingToken.objects.filter(user=user, expires_at__gt=timezone.now())
             BlacklistedToken.objects.bulk_create(
                 [BlacklistedToken(token=token) for token in tokens], ignore_conflicts=True,

@@ -186,22 +186,25 @@ class PasswordResetSecurityTests(TestCase):
         )
 
     def request_code(self, email=None):
-        with patch('accounts.views.send_otp_email', return_value={'messageId': 'test-message'}) as send, patch(
+        with patch('accounts.views.send_mail', return_value=1) as send, patch(
             'accounts.views.secrets.randbelow', return_value=123456,
-        ):
+        ), self.captureOnCommitCallbacks(execute=True):
             response = self.client.post('/api/forgot-password/', {
                 'email': email or self.email,
             }, format='json')
         return response, send
 
     def verify(self, otp='123456', email=None):
-        return self.client.post('/api/verify-reset-otp/', {
+        response = self.client.post('/api/verify-reset-otp/', {
             'email': email or self.email, 'otp': otp,
         }, format='json')
+        if response.status_code == 200:
+            self.reset_token = response.data['reset_token']
+        return response
 
     def reset(self, otp='123456'):
         return self.client.post('/api/reset-password/', {
-            'email': self.email, 'otp': otp, 'new_password': 'new-password',
+            'email': self.email, 'reset_token': getattr(self, 'reset_token', 'invalid'), 'new_password': 'new-password',
         }, format='json')
 
     def test_successful_reset_login_and_reuse(self):
@@ -229,19 +232,17 @@ class PasswordResetSecurityTests(TestCase):
         self.assertEqual(self.verify().status_code, 400)
         self.assertEqual(self.reset().status_code, 400)
 
-    def test_failures_remain_limited_after_resending(self):
+    def test_five_failures_invalidate_the_challenge(self):
         self.request_code()
-        for _ in range(4):
+        for _ in range(5):
             self.assertEqual(self.verify('999999').status_code, 400)
-        self.assertEqual(self.request_code()[0].status_code, 200)
-        self.assertEqual(self.verify('999999').status_code, 400)
-        self.assertEqual(self.verify().status_code, 429)
-        self.assertEqual(self.request_code()[0].status_code, 429)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.reset_otp)
+        self.assertEqual(self.verify().status_code, 400)
 
-    def test_generation_throttled_for_known_and_unknown_email(self):
+    def test_cooldown_for_known_and_unknown_email(self):
         for email in (self.email, 'missing@example.com'):
-            for _ in range(3):
-                self.assertEqual(self.request_code(email)[0].status_code, 200)
+            self.assertEqual(self.request_code(email)[0].status_code, 200)
             self.assertEqual(self.request_code(email)[0].status_code, 429)
 
     def test_unknown_and_known_responses_are_generic(self):
@@ -255,9 +256,9 @@ class PasswordResetSecurityTests(TestCase):
                          self.verify('999999', 'missing@example.com').data)
 
     def test_delivery_failure_does_not_reveal_account_or_log_otp(self):
-        with patch('accounts.views.send_otp_email', side_effect=ValueError('secret 123456')), \
+        with patch('accounts.views.send_mail', side_effect=ValueError('secret 123456')), \
              patch('accounts.views.secrets.randbelow', return_value=123456), \
-             self.assertLogs('accounts.views', level='ERROR') as logs:
+             self.assertLogs('accounts.views', level='ERROR') as logs, self.captureOnCommitCallbacks(execute=True):
             response = self.client.post('/api/forgot-password/', {'email': self.email}, format='json')
         self.assertEqual(response.status_code, 200)
         self.assertNotIn('123456', str(response.data))

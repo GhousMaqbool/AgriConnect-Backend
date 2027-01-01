@@ -1,24 +1,31 @@
 import logging
 import secrets
 from datetime import timedelta
+from math import ceil
 
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from django.conf import settings
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 from django.utils.crypto import constant_time_compare, salted_hmac
 import requests
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 from admin_api.permissions import can_access_admin, is_primary_email
 
@@ -34,7 +41,7 @@ from .serializers import (
     UserProfileSerializer,
 )
 from .models import PasswordResetRateLimit, UserProfile
-from .throttling import LoginThrottle, GoogleLoginThrottle
+from .throttling import LoginThrottle, GoogleLoginThrottle, client_ip
 from .verification import issue_code, limit_verification, locked_limit, pending_profile, verify_code
 
 
@@ -487,9 +494,14 @@ class GoogleLoginView(APIView):
 
 
 RESET_WINDOW = timedelta(hours=1)
+RESET_LIFETIME = timedelta(minutes=10)
 RESET_GENERIC_MESSAGE = "If an eligible account exists, a reset code will be sent."
 RESET_INVALID_MESSAGE = "Invalid or expired reset code."
-RESET_THROTTLED_MESSAGE = "Too many reset attempts. Please try again later."
+RESET_TOKEN_INVALID_MESSAGE = "Invalid or expired reset token."
+RESET_FIELDS = [
+    "reset_otp", "reset_otp_expiry", "is_reset_otp_verified",
+    "reset_otp_attempts", "reset_token_hash", "reset_token_expiry",
+]
 
 
 def reset_digest(purpose, value):
@@ -497,161 +509,222 @@ def reset_digest(purpose, value):
 
 
 def reset_rate_state(request, email, sending=False):
-    # Called inside an atomic transaction; lock persistent counters shared by workers.
+    # The caller owns the transaction. Consistent IP -> email lock ordering
+    # serializes requests across workers, even when a counter is first created.
     now = timezone.now()
-    identity = reset_digest("email", email)
-    address = reset_digest("ip", request.META.get("REMOTE_ADDR", "unknown"))
     states = []
-    for key in (identity, address):
-        PasswordResetRateLimit.objects.get_or_create(key=key, defaults={"window_start": now})
-        state = PasswordResetRateLimit.objects.select_for_update().get(key=key)
+    for scope, identity in (("ip", client_ip(request)), ("email", email)):
+        state, _ = PasswordResetRateLimit.objects.select_for_update().get_or_create(
+            key=reset_digest(scope, identity), defaults={"window_start": now},
+        )
         if now >= state.window_start + RESET_WINDOW:
             state.window_start = now
-            state.requests = state.sends = state.failures = 0
+            state.requests = state.failures = 0
+        state.send_times = [stamp for stamp in state.send_times if stamp > (now - RESET_WINDOW).timestamp()]
+        state.sends = len(state.send_times)
         states.append(state)
-    email_state, ip_state = states
-    blocked = (
-        email_state.requests >= 20 or email_state.failures >= 5
-        or (sending and email_state.sends >= 3)
-        or ip_state.requests >= 100
-    )
-    if not blocked:
-        email_state.requests += 1
-        ip_state.requests += 1
-        if sending:
-            email_state.sends += 1
+    ip_state, email_state = states
+    wait = 0
+    message = "Too many reset attempts. Please try again later."
+    if sending:
+        for state in states:
+            if len(state.send_times) >= 5:
+                wait = max(wait, state.send_times[0] + RESET_WINDOW.total_seconds() - now.timestamp())
+        if wait:
+            message = "Too many reset code requests. Please try again later."
+        elif email_state.send_times:
+            wait = max(0, email_state.send_times[-1] + 60 - now.timestamp())
+            message = "Please wait 60 seconds between reset code requests."
+    else:
+        # Retain the existing additional abuse limits for verify/reset calls.
+        for state, maximum in ((ip_state, 100), (email_state, 20)):
+            if state.requests >= maximum:
+                wait = max(wait, (state.window_start + RESET_WINDOW - now).total_seconds())
+    if not wait:
+        for state in states:
+            if sending:
+                state.send_times.append(now.timestamp())
+                state.sends += 1
+            else:
+                state.requests += 1
     for state in states:
         state.save()
-    return email_state, blocked
+    return email_state, ceil(wait), message
 
 
 def reset_profile(email):
-    return UserProfile.objects.select_for_update().select_related("user").filter(
-        user__email__iexact=email, user__is_active=True,
-    ).first()
+    # Match the password-change lock order: user first, then profile. This also
+    # coordinates with account suspension, which updates the user row.
+    user = User.objects.select_for_update().filter(email__iexact=email, is_active=True).first()
+    if user is None:
+        return None
+    profile = UserProfile.objects.select_for_update().filter(user=user).first()
+    if profile:
+        profile.user = user
+    return profile
 
 
+@sensitive_variables()
 def reset_code_valid(profile, email, otp):
+    matches = constant_time_compare(
+        profile.reset_otp if profile and profile.reset_otp else "0" * 64,
+        reset_digest("otp", email + ":" + otp),
+    )
     return bool(
-        profile and profile.reset_otp and profile.reset_otp_expiry
+        matches and profile and profile.reset_otp_expiry
         and timezone.now() < profile.reset_otp_expiry
-        and constant_time_compare(profile.reset_otp, reset_digest("otp", email + ":" + otp))
+        and profile.reset_otp_attempts < 5
     )
 
 
-def reset_throttled():
-    return Response({"error": RESET_THROTTLED_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+@sensitive_variables()
+def reset_token_digest(profile, email, token):
+    # Bind authorization to the current password as well as the email. A
+    # password change through any path invalidates a previously issued token.
+    password = profile.user.password if profile else ""
+    return reset_digest("token", email + ":" + password + ":" + token)
 
 
+@sensitive_variables()
+def reset_token_valid(profile, email, token):
+    matches = constant_time_compare(
+        profile.reset_token_hash if profile and profile.reset_token_hash else "0" * 64,
+        reset_token_digest(profile, email, token),
+    )
+    return bool(
+        matches and profile and profile.reset_token_expiry
+        and timezone.now() < profile.reset_token_expiry
+    )
+
+
+def reset_throttled(wait, message):
+    return Response({"error": message}, status=status.HTTP_429_TOO_MANY_REQUESTS,
+                    headers={"Retry-After": str(wait)})
+
+
+@sensitive_variables()
 def deliver_password_reset_code(email, otp):
-    """Reuse signup's transport; record only safe reset-delivery diagnostics."""
     try:
-        result = send_otp_email(
+        sent = send_mail(
             subject="AgriConnect Password Reset OTP",
-            message=f"Your AgriConnect password reset OTP is {otp}. This OTP will expire in 10 minutes.",
-            recipient_email=email,
-            log_errors=False,
+            message=(
+                f"Your AgriConnect password reset OTP is {otp}. "
+                "It expires in 10 minutes. "
+                "Ignore this email if you did not request a password reset."
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL or None,
+            recipient_list=[email],
+            fail_silently=False,
         )
-    except Exception as error:
-        # Do not log exception text, response bodies, recipients or credentials.
-        http_status = None
-        if isinstance(error, requests.Timeout):
-            reason = "timeout"
-        elif isinstance(error, requests.ConnectionError):
-            reason = "connection"
-        elif isinstance(error, requests.HTTPError):
-            reason = "provider_rejected"
-            candidate = getattr(error.response, "status_code", None)
-            if isinstance(candidate, int) and 100 <= candidate <= 599:
-                http_status = candidate
-        elif not settings.BREVO_API_KEY:
-            reason = "missing_configuration"
-        else:
-            reason = "unexpected_response"
-        logger.error("Password reset email delivery failed: reason=%s status=%s.", reason, http_status)
+    except Exception:
+        # SMTP exceptions can contain credentials or message bodies. Never log
+        # exception text/tracebacks, recipients, OTPs or provider responses.
+        logger.error("Password reset email delivery failed.")
         return False
-    if not isinstance(result, dict) or not isinstance(result.get("messageId"), str) or not result["messageId"].strip():
-        logger.error("Password reset email delivery failed: reason=missing_message_id.")
+    if sent != 1:
+        logger.error("Password reset email was not accepted by the email backend.")
         return False
-    # Provider acceptance is not proof of inbox delivery. Do not log messageId:
-    # it can contain provider-controlled identifying information.
-    logger.info("Password reset email accepted by provider.")
     return True
 
 
+@method_decorator(sensitive_post_parameters("otp", "reset_token", "new_password"), name="dispatch")
 class ForgotPasswordView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    @sensitive_variables()
     def post(self, request):
         serializer = ForgotPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data["email"].strip().lower()
-        delivery = None
-
         with transaction.atomic():
-            _, blocked = reset_rate_state(request, email, sending=True)
-            if blocked:
-                return reset_throttled()
+            _, wait, message = reset_rate_state(request, email, sending=True)
+            if wait:
+                return reset_throttled(wait, message)
             profile = reset_profile(email)
             if profile:
                 otp = f"{secrets.randbelow(1000000):06d}"
                 profile.reset_otp = reset_digest("otp", email + ":" + otp)
-                profile.reset_otp_expiry = timezone.now() + timedelta(minutes=10)
+                profile.reset_otp_expiry = timezone.now() + RESET_LIFETIME
+                profile.reset_otp_attempts = 0
                 profile.is_reset_otp_verified = False
-                profile.save(update_fields=["reset_otp", "reset_otp_expiry", "is_reset_otp_verified"])
-                delivery = (profile.user.email, otp)
-
-        if delivery:
-            deliver_password_reset_code(*delivery)
-        else:
-            logger.info("Password reset request skipped: no eligible active account.")
-        # Keep the same acknowledgement for unknown, inactive and eligible
-        # accounts, including delivery failures; never expose account existence.
+                profile.reset_token_hash = profile.reset_token_expiry = None
+                profile.save(update_fields=RESET_FIELDS)
+                transaction.on_commit(lambda: deliver_password_reset_code(profile.user.email, otp))
+        # Identical acknowledgement for unknown/inactive accounts and delivery
+        # failures. Rate counters are updated for every syntactically valid email.
         return Response({"message": RESET_GENERIC_MESSAGE}, status=status.HTTP_200_OK)
 
 
+@method_decorator(sensitive_post_parameters("otp", "reset_token", "new_password"), name="dispatch")
 class VerifyResetOTPView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    @sensitive_variables()
     def post(self, request):
         serializer = VerifyResetOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data["email"].strip().lower()
         otp = serializer.validated_data["otp"]
-
         with transaction.atomic():
-            rate, blocked = reset_rate_state(request, email)
-            if blocked:
-                return reset_throttled()
+            rate, wait, message = reset_rate_state(request, email)
+            if wait:
+                return reset_throttled(wait, message)
             profile = reset_profile(email)
             if not reset_code_valid(profile, email, otp):
                 rate.failures += 1
                 rate.save(update_fields=["failures"])
+                if profile and profile.reset_otp:
+                    profile.reset_otp_attempts += 1
+                    if profile.reset_otp_attempts >= 5 or not profile.reset_otp_expiry or timezone.now() >= profile.reset_otp_expiry:
+                        profile.reset_otp = profile.reset_otp_expiry = None
+                    profile.save(update_fields=["reset_otp_attempts", "reset_otp", "reset_otp_expiry"])
                 return Response({"error": RESET_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
-            profile.is_reset_otp_verified = True
-            profile.save(update_fields=["is_reset_otp_verified"])
-        return Response({"message": "OTP verified successfully"}, status=status.HTTP_200_OK)
+            reset_token = secrets.token_urlsafe(32)
+            profile.reset_token_hash = reset_token_digest(profile, email, reset_token)
+            profile.reset_token_expiry = timezone.now() + RESET_LIFETIME
+            profile.reset_otp = profile.reset_otp_expiry = None
+            profile.is_reset_otp_verified = False
+            profile.save(update_fields=RESET_FIELDS)
+        return Response({"message": "OTP verified successfully", "reset_token": reset_token}, status=status.HTTP_200_OK)
 
 
+@method_decorator(sensitive_post_parameters("otp", "reset_token", "new_password"), name="dispatch")
 class ResetPasswordView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    @sensitive_variables()
     def post(self, request):
         serializer = ResetPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data["email"].strip().lower()
-        otp = serializer.validated_data["otp"]
-
+        token = serializer.validated_data["reset_token"]
         with transaction.atomic():
-            rate, blocked = reset_rate_state(request, email)
-            if blocked:
-                return reset_throttled()
+            _, wait, message = reset_rate_state(request, email)
+            if wait:
+                return reset_throttled(wait, message)
             profile = reset_profile(email)
-            if not reset_code_valid(profile, email, otp) or not profile.is_reset_otp_verified:
-                rate.failures += 1
-                rate.save(update_fields=["failures"])
-                return Response({"error": RESET_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+            if not reset_token_valid(profile, email, token):
+                return Response({"error": RESET_TOKEN_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
             user = profile.user
-            user.set_password(serializer.validated_data["new_password"])
+            new_password = serializer.validated_data["new_password"]
+            try:
+                validate_password(new_password, user=user)
+            except DjangoValidationError as error:
+                return Response({"new_password": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+            user.set_password(new_password)
             user.save(update_fields=["password"])
-            profile.reset_otp = None
-            profile.reset_otp_expiry = None
+            profile.reset_otp = profile.reset_otp_expiry = None
+            profile.reset_token_hash = profile.reset_token_expiry = None
+            profile.reset_otp_attempts = 0
             profile.is_reset_otp_verified = False
-            profile.save(update_fields=["reset_otp", "reset_otp_expiry", "is_reset_otp_verified"])
+            profile.save(update_fields=RESET_FIELDS)
+            BlacklistedToken.objects.bulk_create([
+                BlacklistedToken(token=token)
+                for token in OutstandingToken.objects.filter(user=user)
+            ], ignore_conflicts=True)
         return Response({"message": "Password reset successfully"}, status=status.HTTP_200_OK)
 
 
